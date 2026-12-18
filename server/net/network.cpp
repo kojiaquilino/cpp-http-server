@@ -146,6 +146,17 @@ Socket create_and_bind_listener_socket_to(std::string bind_ip, int bind_port) {
 
     // Create listener socket wrapper
     Socket listener{raw_listener_handle};
+
+#ifndef _WIN32
+    // Allow restarting the listener while previous connections are in TIME_WAIT.
+    const int reuse_address{1};
+    check_socket_error(
+        ::setsockopt(listener.native_handle(), SOL_SOCKET, SO_REUSEADDR,
+                     &reuse_address, sizeof(reuse_address)),
+        "setsockopt(SO_REUSEADDR)"
+    );
+#endif
+
     sockaddr_in address{};               // IPv4 socket address structure zero-initialized
     address.sin_family = AF_INET;        // Specify IPv4 address
     address.sin_port = htons(bind_port); // Set port and convert host integer byte order to network byte order (match endianness)
