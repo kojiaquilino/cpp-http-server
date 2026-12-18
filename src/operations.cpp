@@ -74,13 +74,12 @@ namespace {
         const int radius
     ) {
         // guard against malformed gaussian kernels
-        if(weights.size() != 2 * radius + 1) {
+        if(weights.size() != static_cast<std::size_t>(2 * radius + 1)) {
             throw std::invalid_argument("Mismatch between size of weights vector and number of evaluated indices");
         }
 
 
         std::size_t w{image.width};
-        std::size_t h{image.height};
         std::size_t x{pixel_index % w};
         std::size_t y{pixel_index / w};
         double weighted_avg{};
@@ -118,7 +117,7 @@ namespace {
         const std::size_t h
     ) {
         // guard against malformed gaussian kernels
-        if(weights.size() != 2 * radius + 1) {
+        if(weights.size() != static_cast<std::size_t>(2 * radius + 1)) {
             throw std::invalid_argument("Mismatch between size of weights vector and number of evaluated indices");
         }
 
@@ -202,8 +201,8 @@ namespace {
         }
 
         // normalize weights
-        for(int i{}; i < weights.size(); ++i) {
-            weights.at(i) /= sum;
+        for(auto& weight : weights) {
+            weight /= sum;
         }
 
         return weights;

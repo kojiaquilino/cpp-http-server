@@ -48,6 +48,7 @@ namespace HTTPUtils {
             case TransferEncoding:  return "Transfer-Encoding";
             case Allow:             return "Allow";
             case Expect:            return "Expect";
+            case Other:             return "Other";
         }
         
         // default return
