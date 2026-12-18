@@ -89,6 +89,30 @@ that generator.
 For other Visual Studio versions, configure a separate build directory with
 the matching generator.
 
+## Run the tests
+
+CTest is included with CMake. Build the project and run the tests from the
+repository root:
+
+```sh
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug --config Debug
+ctest --test-dir build-debug -C Debug --output-on-failure
+```
+
+The HTTP unit tests check request-line and header parsing, request framing,
+routing, error handling, and response serialization. The loopback test
+starts the server on `127.0.0.1:8080`, sends real HTTP requests, and stops
+it afterward. Make sure no other server is using that port while running
+the tests. The two receive-timeout cases take about 20 seconds in total.
+
+The loopback test requires Python 3 and uses only its standard library.
+If CMake cannot find Python, it still builds and registers the C++ unit
+tests. Use `-DBUILD_TESTING=OFF` when configuring to omit the test targets.
+
+To verify a Release build, use a separate build directory and substitute
+`Release` for `Debug` in the commands above.
+
 ## Command-line usage
 
 ```text

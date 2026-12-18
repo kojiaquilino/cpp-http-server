@@ -10,7 +10,7 @@ target_compile_features(media_core PUBLIC cxx_std_20)
 # third party media I/O library
 add_library(media_io src/image_io.cpp)
 target_include_directories(media_io PUBLIC include)
-target_include_directories(media_io PRIVATE third_party/stb)
+target_include_directories(media_io SYSTEM PRIVATE third_party/stb)
 
 # Declare executable media_demo
 add_executable(media_demo src/main.cpp)
@@ -40,3 +40,8 @@ endif()
 # Declare executable media_server
 add_executable(media_server server/main.cpp)
 target_link_libraries(media_server PRIVATE server_net)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
