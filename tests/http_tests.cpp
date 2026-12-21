@@ -4,15 +4,14 @@
 #include "http/request_line.hpp"
 #include "http/response.hpp"
 #include "http/router.hpp"
-#include "net/network_runtime.hpp"
+#include "http/request_headers.hpp"
 
-#include <chrono>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <variant>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -121,20 +120,52 @@ namespace {
         const std::string body{"a\0b\r\n", 5};
         const std::string bytes = "POST /images HTTP/1.1\r\nHost: localhost\r\n"
                                   "Content-Length: 5\r\n\r\n" + body + "extra";
-        char buffer[receive_buffer_size]{};
+        const auto head_end = find_request_head_end(bytes);
+        require(head_end.has_value(), "Complete head not found");
+        auto head = parse_request_head(std::string_view{bytes}.substr(0, *head_end));
+        require(head.body_length == 5, "Incorrect expected body length");
+        const auto request = complete_request(std::move(head), bytes.substr(*head_end));
 
-        // The complete body is already buffered, so parsing must not read from the socket.
-        const auto result = process_request(
-            Socket{}, buffer, bytes, bytes.find("\r\n\r\n"),
-            net::Clock::now() + std::chrono::seconds{10}
-        );
-
-        require(std::holds_alternative<Request>(result), "Complete binary request rejected");
-        const auto& request = std::get<Request>(result);
         require(request.request_line.method == "POST", "Incorrect request method");
         require(request.request_line.target == "/images", "Incorrect request target");
         require(request.headers.size() == 2, "Incorrect request header count");
         require(request.body == body, "Body must preserve binary bytes and respect Content-Length");
+    }
+
+    void test_request_head_boundaries() {
+        require(!find_request_head_end("GET / HTTP/1.1\r\nHost: localhost\r\n\r"),
+                "Partial header terminator was accepted");
+
+        const std::string line = "GET /" + std::string(4080, 'a') + " HTTP/1.1";
+        require(!find_request_head_end(line + '\r'), "CR at request-line limit must remain incomplete");
+        auto error = expect_exception<HTTPError>(
+            [&] { find_request_head_end(line + 'x'); }, "Request-line overflow was accepted"
+        );
+        require(error.status_code == 414, "Wrong request-line overflow status");
+
+        const std::string prefix = "GET / HTTP/1.1\r\nHost: localhost\r\nX-Padding: ";
+        const std::string suffix = "\r\n\r\n";
+        const auto padding = std::string(max_header_bytes - prefix.size() - suffix.size(), 'x');
+        const auto maximum = prefix + padding + suffix;
+        require(find_request_head_end(maximum) == max_header_bytes, "Maximum headers rejected");
+        require(find_request_head_end(maximum + "body") == max_header_bytes,
+                "Body incorrectly counted toward header limit");
+        error = expect_exception<HTTPError>(
+            [&] { find_request_head_end(prefix + padding + 'x' + suffix); }, "Header overflow accepted"
+        );
+        require(error.status_code == 431, "Wrong header overflow status");
+
+        error = expect_exception<HTTPError>(
+            [] { parse_request_head("PUT / HTTP/1.1\r\nHost: localhost\r\n\r\n"); },
+            "Unsupported method accepted"
+        );
+        require(error.status_code == 501, "Wrong unsupported method status");
+
+        auto head = parse_request_head("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n");
+        error = expect_exception<HTTPError>(
+            [&] { complete_request(head, "a"); }, "Short body accepted"
+        );
+        require(error.status_code == 400, "Wrong incomplete body status");
     }
 
     void test_router() {
@@ -154,6 +185,12 @@ namespace {
         const auto dispatch = [&](std::string_view line) {
             return router.dispatch(Request{parse_request_line(line), {}, std::nullopt});
         };
+
+        router.register_handler("GET", "/count", [count = 0](const Request&) mutable {
+            return Response{200, "OK", "text/plain", std::to_string(++count)};
+        });
+        require(dispatch("GET /count HTTP/1.1").body == "1", "First handler invocation failed");
+        require(dispatch("GET /count HTTP/1.1").body == "2", "Stored handler state was lost");
 
         const auto response = dispatch("GET /images?filter=sobel HTTP/1.1");
         require(response.status_code == 200, "Query string prevented route matching");
@@ -213,11 +250,10 @@ namespace {
 
 int main() {
     try {
-        // Windows address validation also requires an initialized Winsock runtime.
-        const NetworkRuntime runtime;
         test_request_line();
         test_headers();
         test_complete_request();
+        test_request_head_boundaries();
         test_router();
         test_response();
         std::cout << "HTTP regression tests passed.\n";

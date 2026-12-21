@@ -255,6 +255,15 @@ namespace net {
         }
     }
 
+    void shutdown_send(const Socket& connection) {
+#ifdef _WIN32
+        constexpr int direction = SD_SEND;
+#else
+        constexpr int direction = SHUT_WR;
+#endif
+        check_socket_error(::shutdown(connection.native_handle(), direction), "shutdown");
+    }
+
     void send_all(const Socket& connection, std::string_view bytes, Deadline deadline) {
 #ifdef MSG_NOSIGNAL
         constexpr int flags = MSG_NOSIGNAL;

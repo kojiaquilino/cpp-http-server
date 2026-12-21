@@ -5,8 +5,13 @@ add_test(NAME network_unit COMMAND network_tests)
 set_tests_properties(network_unit PROPERTIES TIMEOUT 20)
 
 add_executable(http_tests http_tests.cpp)
-target_link_libraries(http_tests PRIVATE server_net)
+target_link_libraries(http_tests PRIVATE server_http)
 add_test(NAME http_unit COMMAND http_tests)
+
+add_executable(connection_tests connection_tests.cpp)
+target_link_libraries(connection_tests PRIVATE server_application Threads::Threads)
+add_test(NAME connection_integration COMMAND connection_tests)
+set_tests_properties(connection_integration PROPERTIES TIMEOUT 30)
 
 # Python's standard library drives the actual server over loopback.
 find_package(Python3 QUIET COMPONENTS Interpreter)

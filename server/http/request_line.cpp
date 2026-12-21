@@ -1,96 +1,61 @@
-#include "http/error.hpp"
 #include "http/request_line.hpp"
+#include "http/error.hpp"
+#include "http/http_utils.hpp"
 
 #include <algorithm>
-#include <ranges>
 #include <string_view>
 
 bool request_line::has_invalid_method_character(std::string_view method) {
-    return std::any_of(
-        method.begin(),
-        method.end(),
-        [](unsigned char c) {
-            return !(c >= 'A' && c <= 'Z')
-                && !(c >= 'a' && c <= 'z')
-                && !(c >= '0' && c <= '9')
-                && std::string_view{"!#$%&'*+-.^_`|~"}.find(c) == std::string_view::npos; // Use allowlist
-        }
-    );
+    return !std::all_of(method.begin(), method.end(), HTTPUtils::is_token_character);
 }
 
 bool request_line::has_invalid_target_character(std::string_view target) {
-    return std::any_of(
-        target.begin(),
-        target.end(),
-        [](unsigned char c) {
-            return c <= 32 || c >= 127 || c == '#';
-        }
-    );
+    return std::any_of(target.begin(), target.end(), [](unsigned char c) {
+        return c <= 32 || c >= 127 || c == '#';
+    });
 }
 
 RequestLine parse_request_line(std::string_view line) {
-
-    // Reject request lines exceeding 4KiB limit
-    if(line.size() > max_request_line_bytes) {
+    if (line.size() > max_request_line_bytes) {
         throw http_errors::uri_too_long("HTTP request line exceeds limit.");
     }
 
-
-    auto fields = std::views::split(line, ' '); // Split delimited by ' '
-    auto num_fields = std::ranges::distance(fields);
-
-    // Reject if != 3 fields in request line
-    if(num_fields != 3) {
+    // The request line has exactly three fields separated by single spaces.
+    const auto method_end = line.find(' ');
+    if (method_end == std::string_view::npos) {
         throw http_errors::bad_request("Malformed request line in incoming HTTP request.");
     }
 
-    RequestLine r{};
-
-    // Iterate over fields of request line
-    for(size_t index{0}; const auto f : fields) {
-        // Place request line field into std::string_view
-        const std::string_view field{std::string_view(f.begin(), f.end())};
-
-        if(field.size() == 0) {
-            throw http_errors::bad_request("Request fields in HTTP request must be nonempty.");
-        }
-
-        // Different checks based on request line field
-        switch(index) {
-            case 0: { // HTTP Method
-                // Validate all characters in method
-                if(request_line::has_invalid_method_character(field)) {
-                    throw http_errors::bad_request("Request line contains an invalid HTTP method.");
-                }
-
-                r.method = field;
-                break;
-            }
-            case 1: { // HTTP Target Path
-                // Must start with '/'
-                if(field.front() != '/') {
-                    throw http_errors::bad_request("Requested path must start with '/'.");
-                }
-
-                // Validate all characters in target/path
-                if(request_line::has_invalid_target_character(field)) {
-                    throw http_errors::bad_request("Request line contains an invalid HTTP target.");
-                }
-
-                r.target = field;
-                break;   
-            }
-            case 2: { // HTTP Version
-                if(field != "HTTP/1.1") {
-                    throw http_errors::bad_request("HTTP requests require version HTTP/1.1.");
-                }
-                r.version = field;  
-                break;
-            }
-        }
-
-        ++index;
+    const auto target_end = line.find(' ', method_end + 1);
+    if (target_end == std::string_view::npos || line.find(' ', target_end + 1) != std::string_view::npos) {
+        throw http_errors::bad_request("Malformed request line in incoming HTTP request.");
     }
 
-    return r;
+    const auto method = line.substr(0, method_end);
+    const auto target = line.substr(method_end + 1, target_end - method_end - 1);
+    const auto version = line.substr(target_end + 1);
+
+    if (method.empty()) {
+        throw http_errors::bad_request("Request fields in HTTP request must be nonempty.");
+    }
+    if (request_line::has_invalid_method_character(method)) {
+        throw http_errors::bad_request("Request line contains an invalid HTTP method.");
+    }
+    if (target.empty()) {
+        throw http_errors::bad_request("Request fields in HTTP request must be nonempty.");
+    }
+    if (target.front() != '/') {
+        throw http_errors::bad_request("Requested path must start with '/'.");
+    }
+    if (request_line::has_invalid_target_character(target)) {
+        throw http_errors::bad_request("Request line contains an invalid HTTP target.");
+    }
+    if (version.empty()) {
+        throw http_errors::bad_request("Request fields in HTTP request must be nonempty.");
+    }
+    if (version != "HTTP/1.1") {
+        throw http_errors::bad_request("HTTP requests require version HTTP/1.1.");
+    }
+
+    return RequestLine{std::string{method}, std::string{target}, std::string{version}};
 }

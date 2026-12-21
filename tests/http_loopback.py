@@ -101,13 +101,16 @@ def run_cases():
         b"x" * (12 * 1024 * 1024)
     ), 405, "Maximum request body")
 
-    # Send only the bytes needed for early rejection. Closing with unread
-    # bytes still in the TCP receive queue can reset the connection.
+    # Check both exact limits and early rejection with unread TCP data.
     line = b"GET /" + b"x" * 4080 + b" HTTP/1.1"
     check_response(exchange(line + b"\r", b"\nHost: localhost\r\n\r\n"),
                    404, "Maximum request line split across reads")
     check_response(exchange(line + b"x"),
                    414, "Oversized request line")
+    check_response(exchange(line + b"x" + b"z" * 10000),
+                   414, "Oversized request line with unread bytes")
+    require(exchange(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n" + b"x" * 10000) == HELLO,
+            "Trailing input interfered with response delivery")
 
     prefix = b"GET / HTTP/1.1\r\nHost: localhost\r\nX-Padding: "
     suffix = b"\r\n\r\n"

@@ -1,15 +1,13 @@
 #pragma once
 
-#include "http/error.hpp"
 #include "http/header.hpp"
 #include "http/request_line.hpp"
-#include "net/network.hpp"
 
-#include <chrono>
+#include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
-#include <variant>
 
 struct Request {
     RequestLine request_line;
@@ -17,58 +15,23 @@ struct Request {
     std::optional<std::string> body;
 };
 
-struct RequestError {
-    int status_code;
-    std::string reason_phrase;
-    std::string message;
-
-    // Manually constructing RequestError
-    RequestError(
-        int status_code,
-        std::string reason_phrase,
-        std::string message
-    )
-        : status_code{status_code},
-          reason_phrase{std::move(reason_phrase)},
-          message{std::move(message)} {}
-
-    // Construct a RequestError from an HTTP error
-    RequestError(HTTPError error)
-        : status_code{error.status_code},
-          reason_phrase{error.reason_phrase},
-          message{error.what()} {}
+struct RequestHead {
+    RequestLine request_line;
+    std::vector<Header> headers;
+    std::size_t body_length;
 };
 
+// Includes the request line and the final CRLFCRLF.
+inline constexpr std::size_t max_header_bytes{20 * 1024};
 
-using RequestData = std::variant<Request, RequestError>;
-    
-constexpr int receive_buffer_size{4096};      // Preallocated receiving buffer size
-constexpr int max_header_bytes{20 * 1024};    // Receive at most 20k bytes per request header
+/// Returns the number of bytes through the header terminator, or nullopt if incomplete.
+/// Throws HTTPError if the request line or header section exceeds its limit.
+std::optional<std::size_t> find_request_head_end(std::string_view bytes);
 
-// Parses and appends the remaining HTTP request headers.
-void parse_remaining_request_headers(
-    std::string incoming_bytes,
-    std::size_t headers_end_idx,
-    std::size_t request_line_end_idx,
-    std::vector<Header>& headers
-);
+/// Parses and validates a complete request head, including its final CRLFCRLF.
+/// Throws HTTPError for malformed requests or unsupported framing.
+RequestHead parse_request_head(std::string_view bytes);
 
-// Reads the request body until the expected number of bytes is collected.
-void collect_request_body(
-    const Socket& connection,
-    const std::string& incoming_bytes,
-    char (&buffer)[receive_buffer_size],
-    std::size_t expected_body_bytes,
-    std::size_t body_start_idx,
-    net::Deadline deadline,
-    std::string& request_body
-);
-
-// Processes the request and returns either parsed data or a request error.
-RequestData process_request(
-    const Socket& connection,
-    char (&buffer)[receive_buffer_size],
-    std::string incoming_bytes,
-    std::size_t headers_end_idx,
-    net::Deadline deadline
-) noexcept;
+/// Constructs an owned request from a validated head and the buffered body.
+/// Rejects a short body and ignores bytes beyond Content-Length.
+Request complete_request(RequestHead head, std::string body);

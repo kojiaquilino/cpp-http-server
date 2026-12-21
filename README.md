@@ -102,12 +102,13 @@ ctest --test-dir build-debug -C Debug --output-on-failure
 
 The networking tests check socket ownership, byte transfers and deadlines.
 The HTTP unit tests check request-line and header parsing, request framing,
-routing, error handling, and response serialization. The loopback test
+routing, error handling, and response serialization. Connection integration
+tests exercise the handler with custom routes over an ephemeral port. The loopback test
 starts the server on `127.0.0.1:8080`, sends real HTTP requests, and stops
 it afterward. Make sure no other server is using that port while running
 the tests. The receive-timeout cases take about 30 seconds in total.
 
-See [the architecture guide](docs/architecture.md) for the networking design.
+See [the architecture guide](docs/architecture.md) for the networking and HTTP server design.
 
 The loopback test requires Python 3 and uses only its standard library.
 If CMake cannot find Python, it still builds and registers the C++ unit

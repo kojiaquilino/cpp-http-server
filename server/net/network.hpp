@@ -35,6 +35,9 @@ namespace net {
     /// Throws SocketError on transport failure or timeout.
     std::size_t receive_some(const Socket& connection, std::span<char> buffer, Deadline deadline);
 
+    /// Closes the sending half of a TCP connection while allowing further reads.
+    void shutdown_send(const Socket& connection);
+
     /// Sends every byte within the given deadline, retrying interrupted and partial writes.
     void send_all(const Socket& connection, std::string_view bytes, Deadline deadline);
 }

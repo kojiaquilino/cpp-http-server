@@ -17,10 +17,6 @@ public:
 
 namespace http_errors {
 
-    inline HTTPError unknown_error(std::string message) {
-        return {0, "Fatal error", std::move(message)};
-    }
-
     inline HTTPError bad_request(std::string message) {
         return {400, "Bad Request", std::move(message)};
     }
