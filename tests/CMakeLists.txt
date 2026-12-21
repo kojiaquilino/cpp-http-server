@@ -1,3 +1,9 @@
+find_package(Threads REQUIRED)
+add_executable(network_tests network_tests.cpp)
+target_link_libraries(network_tests PRIVATE server_net Threads::Threads)
+add_test(NAME network_unit COMMAND network_tests)
+set_tests_properties(network_unit PROPERTIES TIMEOUT 20)
+
 add_executable(http_tests http_tests.cpp)
 target_link_libraries(http_tests PRIVATE server_net)
 add_test(NAME http_unit COMMAND http_tests)

@@ -1,24 +1,30 @@
-#include "socket.hpp"
-#include "net/platform.hpp"
+#include "net/socket.hpp"
 
 #ifndef _WIN32
-#include <unistd.h> // provides close() for POSIX sockets
+#include <unistd.h>
 #endif
 
-#include <cstdint>
 #include <utility>
 
 Socket::Socket(net::NativeSocket handle) noexcept
-    : handle_{handle} {};
-    
+    : handle_{handle} {}
+
 Socket::~Socket() noexcept {
-    if(valid()) {
-#ifdef _WIN32
-        ::closesocket(handle_);
-#else
-        ::close(handle_);
-#endif
+    close();
+}
+
+void Socket::close() noexcept {
+    if (!valid()) {
+        return;
     }
+
+    // Closing in a destructor must never throw or retry a released handle.
+    const auto handle = std::exchange(handle_, net::invalid_socket);
+#ifdef _WIN32
+    ::closesocket(handle);
+#else
+    ::close(handle);
+#endif
 }
 
 net::NativeSocket Socket::native_handle() const noexcept {
@@ -29,25 +35,13 @@ bool Socket::valid() const noexcept {
     return handle_ != net::invalid_socket;
 }
 
-Socket::Socket(Socket&& other) noexcept {
-    handle_ = std::exchange(other.handle_, net::invalid_socket);
-}
+Socket::Socket(Socket&& other) noexcept
+    : handle_{std::exchange(other.handle_, net::invalid_socket)} {}
 
 Socket& Socket::operator=(Socket&& other) noexcept {
-
-    // Prevent self-moves
-    if(this != &other) {
-        if(valid()) {
-#ifdef _WIN32
-            ::closesocket(handle_);
-#else
-            ::close(handle_);
-#endif
-    }
-
-        // Move other handle to current socket object, and invalidate other handle
+    if (this != &other) {
+        close();
         handle_ = std::exchange(other.handle_, net::invalid_socket);
     }
     return *this;
 }
-

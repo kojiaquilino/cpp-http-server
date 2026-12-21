@@ -3,7 +3,7 @@
 #include "http/error.hpp"
 #include "http/header.hpp"
 #include "http/request_line.hpp"
-#include "net/socket.hpp"
+#include "net/network.hpp"
 
 #include <chrono>
 #include <optional>
@@ -40,12 +40,10 @@ struct RequestError {
 };
 
 
-using RequestClock = std::chrono::steady_clock;
 using RequestData = std::variant<Request, RequestError>;
     
 constexpr int receive_buffer_size{4096};      // Preallocated receiving buffer size
 constexpr int max_header_bytes{20 * 1024};    // Receive at most 20k bytes per request header
-constexpr std::size_t max_chunk_bytes{65536}; // Send at most 64k bytes per send operation
 
 // Parses and appends the remaining HTTP request headers.
 void parse_remaining_request_headers(
@@ -62,7 +60,7 @@ void collect_request_body(
     char (&buffer)[receive_buffer_size],
     std::size_t expected_body_bytes,
     std::size_t body_start_idx,
-    RequestClock::time_point deadline,
+    net::Deadline deadline,
     std::string& request_body
 );
 
@@ -72,5 +70,5 @@ RequestData process_request(
     char (&buffer)[receive_buffer_size],
     std::string incoming_bytes,
     std::size_t headers_end_idx,
-    RequestClock::time_point deadline
+    net::Deadline deadline
 ) noexcept;

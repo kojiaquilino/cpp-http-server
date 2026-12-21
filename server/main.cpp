@@ -26,6 +26,7 @@ int main() {
         };
 
         start_listener(listener_socket);
+        std::cout << "Listening on 127.0.0.1:8080.\n";
 
         const auto test_handler = [](const Request&) {
             return Response{200, "OK", "text/plain", "Hello :)"};

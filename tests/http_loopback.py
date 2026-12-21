@@ -128,6 +128,16 @@ def run_cases():
     check_response(exchange(
         b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\na"
     ), 408, "Body receive timeout")
+    # The body must use the time remaining from the header receive budget.
+    with socket.create_connection(ADDRESS, timeout=12) as connection:
+        started = time.monotonic()
+        connection.sendall(b"POST / HTTP/1.1\r\nHost: localhost\r\n")
+        time.sleep(6)
+        connection.sendall(b"Content-Length: 3\r\n\r\na")
+        check_response(read_response(connection), 408, "Shared header and body deadline")
+        require(time.monotonic() - started < 14,
+                "Body receive reset the request deadline")
+
     require(exchange(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n") == HELLO,
             "Server did not recover after rejected connections")
 

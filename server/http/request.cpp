@@ -1,20 +1,9 @@
-#define NOMINMAX
-
 #include "http/error.hpp"
 #include "http/header.hpp"
 #include "http/request.hpp"
 #include "http/request_line.hpp"
 #include "net/network.hpp"
 #include "net/socket.hpp"
-#include "net/socket_io.hpp"
-
-#ifdef _WIN32
-#include <winsock2.h>
-#else
-#include <sys/socket.h>
-#include <cerrno>
-#endif
-
 #include <algorithm>
 #include <chrono>
 #include <iostream>
@@ -22,8 +11,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-using RequestClock = std::chrono::steady_clock;
 
 void parse_remaining_request_headers(
     std::string incoming_bytes,
@@ -60,11 +47,11 @@ void collect_request_body(
     char (&buffer)[receive_buffer_size],
     std::size_t expected_body_bytes,
     std::size_t body_start_idx,
-    RequestClock::time_point deadline,
+    net::Deadline deadline,
     std::string& request_body
 ) {
     // Throw error and return early if deadline elapsed
-    check_deadline(deadline, "Request rejected: receive deadline expired");
+    net::check_deadline(deadline);
 
     if(expected_body_bytes == 0) {
         return;
@@ -78,68 +65,18 @@ void collect_request_body(
         const auto remaining_bytes = expected_body_bytes - request_body.size();
         const auto bytes_to_read = std::min(remaining_bytes, static_cast<std::size_t>(receive_buffer_size));
 
-        // Update receive deadline for receiving bytes for constructing request body
-        configure_receive(connection, deadline);
-
-        const auto received_bytes {
-            ::recv(
-                connection.native_handle(),
-                buffer,
-                bytes_to_read,
-                0
-            )
-        };
-
-        if(received_bytes > 0) {
-            // Check elapsed time against deadline
-            check_deadline(deadline, "Request rejected: receive deadline expired");
-
-            request_body.append(
-                buffer,
-                static_cast<std::size_t>(received_bytes)
-            );
-        }
-
-        // Request did not send enough bytes to complete body
-        else if(received_bytes == 0) {
-            std::cerr << "Rejected request: client disconnected before the body was complete.\n";
+        const auto received = net::receive_some(
+            connection, std::span{buffer}.first(bytes_to_read), deadline
+        );
+        if (received == 0) {
             throw http_errors::bad_request("Client stopped sending before the request body was complete.");
         }
 
-        // Encountered some socket error
-        else {
-#ifdef _WIN32
-            const int error{WSAGetLastError()};
-            const bool interrupted{error == WSAEINTR};
-            const bool timed_out{error == WSAETIMEDOUT};
-#else
-            const int error{errno};
-            const bool interrupted{error == EINTR};
-            const bool timed_out{
-                error == EAGAIN ||
-                error == EWOULDBLOCK ||
-                error == ETIMEDOUT
-            };
-#endif
-
-            if(interrupted) {
-                continue; // Retry without resetting the original deadline.
-            }
-
-            if(timed_out) {
-                throw http_errors::request_timeout(
-                    "Timed out while receiving the request."
-                );
-            }
-
-            throw SocketError{
-                "recv() failed with error code: " + std::to_string(error)
-            };
-        }
+        request_body.append(buffer, received);
     }
 
     // Check elapsed time against deadline
-    check_deadline(deadline, "Request rejected: receive deadline expired");
+    net::check_deadline(deadline);
 
     // Report successful body completion.
     std::cout << "Request body complete. Expected: "
@@ -153,7 +90,7 @@ RequestData process_request(
     char (&buffer)[receive_buffer_size],
     std::string incoming_bytes,
     std::size_t headers_end_idx,
-    RequestClock::time_point deadline
+    net::Deadline deadline
 ) noexcept {
     
     RequestLine request_line;
@@ -198,7 +135,7 @@ RequestData process_request(
         );
 
         // Check elapsed time against deadline
-        check_deadline(deadline, "Request rejected: receive deadline expired");
+        net::check_deadline(deadline);
 
         // Return successfully parsed request
         return Request{
@@ -210,7 +147,11 @@ RequestData process_request(
     } catch(const HTTPError& http_error) {
         std::cerr << "Encountered an error when processing HTTP request: " << http_error.what() << '\n';
         return RequestError{http_error};
-    } catch(const SocketError& socket_error) {
+    } catch (const net::DeadlineExceeded&) {
+        return RequestError{http_errors::request_timeout("Request rejected: receive deadline expired")};
+    } catch (const net::SocketTimeout&) {
+        return RequestError{http_errors::request_timeout("Timed out while receiving the request.")};
+    } catch(const net::SocketError& socket_error) {
         std::cerr << "Encountered an error when configuring network socket: " << socket_error.what() << '\n';
         return RequestError{http_errors::unknown_error(socket_error.what())};
     } catch(const std::exception& error) {

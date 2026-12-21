@@ -126,7 +126,7 @@ namespace {
         // The complete body is already buffered, so parsing must not read from the socket.
         const auto result = process_request(
             Socket{}, buffer, bytes, bytes.find("\r\n\r\n"),
-            RequestClock::now() + std::chrono::seconds{10}
+            net::Clock::now() + std::chrono::seconds{10}
         );
 
         require(std::holds_alternative<Request>(result), "Complete binary request rejected");
