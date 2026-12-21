@@ -20,4 +20,5 @@ using PipelineOperation = std::variant<
     SobelOperation
 >;
 
+/// Applies operations in order to an independent copy, leaving the input unchanged.
 Image apply_pipeline(const Image& image, const std::vector<PipelineOperation>& operations);

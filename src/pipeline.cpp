@@ -1,30 +1,42 @@
-#include "media/image.hpp"
-#include "media/operations.hpp"
 #include "media/pipeline.hpp"
+#include "media/operations.hpp"
 
-#include <type_traits>
 #include <variant>
+
+namespace {
+    // One overload per operation type. Adding a new variant alternative
+    // requires an overload before std::visit can compile.
+    struct ApplyOperation {
+        Image& image;
+
+        void operator()(GrayscaleOperation) const {
+            image = to_grayscale(image);
+        }
+
+        void operator()(ThresholdOperation operation) const {
+            threshold(image, operation.cutoff);
+        }
+
+        void operator()(BoxBlurOperation) const {
+            image = box_blur(image);
+        }
+
+        void operator()(GaussianBlurOperation operation) const {
+            image = gaussian_blur(image, operation.radius, operation.sigma);
+        }
+
+        void operator()(SobelOperation) const {
+            image = sobel(image);
+        }
+    };
+}
 
 Image apply_pipeline(const Image& image, const std::vector<PipelineOperation>& operations) {
     image.validate();
-    Image output{image};
+    Image output = image;
 
-    for(const auto& op : operations) {
-        std::visit([&](const auto& value) {
-            using T = std::decay_t<decltype(value)>;
-
-            if constexpr(std::is_same_v<T, GrayscaleOperation>) {
-                output = to_grayscale(output);
-            } else if constexpr(std::is_same_v<T, ThresholdOperation>) {
-                threshold(output, value.cutoff);
-            } else if constexpr(std::is_same_v<T, BoxBlurOperation>) {
-                output = box_blur(output);
-            } else if constexpr(std::is_same_v<T, GaussianBlurOperation>) {
-                output = gaussian_blur(output, value.radius, value.sigma);
-            } else if constexpr(std::is_same_v<T, SobelOperation>) {
-                output = sobel(output);
-            }
-        }, op);
+    for (const auto& operation : operations) {
+        std::visit(ApplyOperation{output}, operation);
     }
 
     return output;

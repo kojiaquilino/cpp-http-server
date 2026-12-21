@@ -2,8 +2,12 @@ cmake_minimum_required(VERSION 3.23)
 project(cpp_media_library CXX)
 
 # Add project library media_core
-add_library(media_core src/image.cpp src/operations.cpp
-    src/pipeline.cpp)
+add_library(media_core
+    src/image.cpp
+    src/operations.cpp
+    src/gaussian_blur.cpp
+    src/pipeline.cpp
+)
 target_include_directories(media_core PUBLIC include)
 target_compile_features(media_core PUBLIC cxx_std_20)
 
@@ -13,7 +17,7 @@ target_include_directories(media_io PUBLIC include)
 target_include_directories(media_io SYSTEM PRIVATE third_party/stb)
 
 # Declare executable media_demo
-add_executable(media_demo src/main.cpp)
+add_executable(media_demo src/main.cpp src/cli.cpp)
 target_link_libraries(media_io PUBLIC media_core) # Add libraries to linker
 target_link_libraries(media_demo PRIVATE media_io)
 
