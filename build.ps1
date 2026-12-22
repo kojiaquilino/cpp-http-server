@@ -1,12 +1,14 @@
+param(
+    [ValidateSet('Debug', 'Release', 'RelWithDebInfo', 'MinSizeRel')]
+    [string]$Configuration = 'Debug'
+)
+
 Set-Location $PSScriptRoot
 
-cmake -S . -B build -G 'Visual Studio 18 2026' -A x64
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } # Exit if encounters error
-
-
-# Build all executables in the project
-cmake --build build --config Debug
+# Visual Studio supports multiple configurations in one build directory.
+$BuildDirectory = 'build/windows'
+cmake -S . -B $BuildDirectory -G 'Visual Studio 18 2026' -A x64
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-# .\build\Debug\media_demo.exe -h
-# if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+cmake --build $BuildDirectory --config $Configuration
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

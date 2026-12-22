@@ -47,17 +47,33 @@ git clone https://github.com/kojiaquilino/cpp-media-library.git
 cd cpp-media-library
 ```
 
-Run build commands from the repository root. Use separate build directories
-for different compilers and generators.
+Run build commands from the repository root. Generated build files live
+under `build/`, with separate directories for each platform and configuration.
+
+```text
+build/
+    macos/
+        Debug/
+        Release/
+    windows/
+        Debug/
+        Release/
+    linux/
+        Release/
+```
+
+Only the directories for configurations you build are created. Visual Studio
+shares a CMake cache across its configurations, while Unix Makefiles use one
+cache per configuration. Git ignores the entire `build/` directory.
 
 ### Linux
 
 Install CMake, GCC or Clang, and GNU Make.
 
 ```sh
-cmake -S . -B build-linux -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-cmake --build build-linux --parallel 2
-./build-linux/media_demo --help
+cmake -S . -B build/linux/Release -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/linux/Release --parallel 2
+./build/linux/Release/media_demo --help
 ```
 
 ### macOS
@@ -72,15 +88,16 @@ Install CMake through Homebrew or [cmake.org](https://cmake.org/download/),
 then build:
 
 ```sh
-cmake -S . -B build-macos -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
-cmake --build build-macos --parallel 2
-./build-macos/media_demo --help
+cmake -S . -B build/macos/Release -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+cmake --build build/macos/Release --parallel 2
+./build/macos/Release/media_demo --help
 ```
 
-Alternatively, use the repository script for a Debug build:
+The repository script defaults to Debug and accepts a configuration:
 
 ```sh
-bash build.sh
+bash build.sh           # build/macos/Debug
+bash build.sh Release   # build/macos/Release
 ```
 
 ### Windows
@@ -93,7 +110,9 @@ that generator.
 
 ```powershell
 .\build.ps1
-.\build\Debug\media_demo.exe --help
+.\build\windows\Debug\media_demo.exe --help
+# Alternatively, build Release:
+.\build.ps1 -Configuration Release
 ```
 
 For other Visual Studio versions, configure a separate build directory with
@@ -102,12 +121,26 @@ the matching generator.
 ## Run the tests
 
 CTest is included with CMake. Build the project and run the tests from the
-repository root:
+repository root.
+
+On macOS:
 
 ```sh
-cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
-cmake --build build-debug --config Debug
-ctest --test-dir build-debug -C Debug --output-on-failure
+bash build.sh
+ctest --test-dir build/macos/Debug --output-on-failure
+```
+
+On Windows:
+
+```powershell
+.\build.ps1
+ctest --test-dir build/windows -C Debug --output-on-failure
+```
+
+On Linux, after building the Release configuration above:
+
+```sh
+ctest --test-dir build/linux/Release --output-on-failure
 ```
 
 The media tests check image validation, pixel ownership, exact filter
@@ -128,8 +161,8 @@ The CLI and HTTP loopback tests require Python 3 and use only its standard libra
 If CMake cannot find Python, it still builds and registers the C++ unit
 tests. Use `-DBUILD_TESTING=OFF` when configuring to omit the test targets.
 
-To verify a Release build, use a separate build directory and substitute
-`Release` for `Debug` in the commands above.
+To verify a Release build, use the Release build-script argument and
+test `build/macos/Release` on macOS or use `-C Release` on Windows.
 
 ## HTTP server
 
@@ -137,13 +170,13 @@ The build produces a separate `media_server` executable. Start it from the
 repository root:
 
 ```sh
-# macOS
-./build-macos/media_server
+# macOS (Debug script build)
+./build/macos/Debug/media_server
 ```
 
 ```powershell
 # Windows
-.\build\Debug\media_server.exe
+.\build\windows\Debug\media_server.exe
 ```
 
 The server listens on `127.0.0.1:8080`. The address and port are currently
@@ -220,44 +253,44 @@ of the previous operation. Without operations, the application loads the
 image and saves its decoded pixels as PNG.
 
 The examples below use the Linux executable path. Substitute
-`./build-macos/media_demo` on macOS or `.\build\Debug\media_demo.exe` on Windows.
+`./build/macos/Debug/media_demo` on macOS after running the default build script or `.\build\windows\Debug\media_demo.exe` on Windows.
 
 ### Examples
 
 Copy an image to PNG:
 
 ```sh
-./build-linux/media_demo input.jpg output.png
+./build/linux/Release/media_demo input.jpg output.png
 ```
 
 Convert to grayscale:
 
 ```sh
-./build-linux/media_demo input.jpg gray.png --grayscale
+./build/linux/Release/media_demo input.jpg gray.png --grayscale
 ```
 
 Apply thresholding:
 
 ```sh
-./build-linux/media_demo input.jpg binary.png --grayscale --threshold 128
+./build/linux/Release/media_demo input.jpg binary.png --grayscale --threshold 128
 ```
 
 Apply box blur:
 
 ```sh
-./build-linux/media_demo input.jpg blurred.png --grayscale --box-blur
+./build/linux/Release/media_demo input.jpg blurred.png --grayscale --box-blur
 ```
 
 Apply Gaussian blur:
 
 ```sh
-./build-linux/media_demo input.jpg gaussian.png --grayscale --gaussian-blur 3 1.0
+./build/linux/Release/media_demo input.jpg gaussian.png --grayscale --gaussian-blur 3 1.0
 ```
 
 Smooth an image and detect edges:
 
 ```sh
-./build-linux/media_demo input.jpg edges.png --grayscale --gaussian-blur 3 1.0 --sobel
+./build/linux/Release/media_demo input.jpg edges.png --grayscale --gaussian-blur 3 1.0 --sobel
 ```
 
 ### Operations
