@@ -1,6 +1,6 @@
 # cpp-media-library
 
-A C++20 HTTP/1.1 server with an image-processing library and command-line tool.
+A custom C++20 HTTP server with an image-processing library and command-line tool.
 
 Implements request parsing, routing, and response serialization directly on
 Winsock and POSIX sockets, with no third-party HTTP framework.
