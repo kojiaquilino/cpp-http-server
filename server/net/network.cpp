@@ -1,52 +1,32 @@
-#include "http/error.hpp"
 #include "net/network.hpp"
-#include "net/platform.hpp"
-#include "net/socket.hpp"
 
 #ifdef _WIN32
-#include <winsock2.h> // Windows Sockets API
 #include <ws2tcpip.h> // Windows TCP/IP address and name-resolution helpers
 #else
 #include <arpa/inet.h>  // IP address conversion functions
 #include <netinet/in.h> // Internet address structures and constants
 #include <sys/socket.h> // POSIX socket API
 #include <sys/time.h>   // timeval and time-related socket types
-#include <cerrno>       // errno error variable and error codes
 #endif
 
 
+#include <algorithm>
 #include <chrono>
-#include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
-using RequestClock = std::chrono::steady_clock;
-
 namespace {
-
-    // Calls platform-specific socket error function
-    int last_socket_error() noexcept {
-#ifdef _WIN32
-        return WSAGetLastError();
-#else
-        return errno;
-#endif
-    }
-
-    // Checks if a network operation returned a socket error or not.
-    // Throws a std::runtime_error if it did return a socket error
-    void check_socket_error(int result, const std::string& operation) {
-        if(result == -1) {
-            const int error{last_socket_error()};
-
-            throw SocketError{
-                operation + "() failed with error code: " + std::to_string(error)
+    void check_socket_error(int result, std::string_view operation) {
+        if (result == -1) {
+            const int error = net::last_socket_error();
+            throw net::SocketError{
+                std::string{operation} + "() failed with error code: " + std::to_string(error)
             };
         }
     }
 
-    // Configures socket operation timeout
-    // Changes based on platform
+    // Winsock accepts milliseconds, while POSIX expects a timeval.
     void set_socket_timeout(
         const Socket& connection,
         int option,
@@ -59,11 +39,11 @@ namespace {
 
         const int result{
             ::setsockopt(
-                connection.native_handle(),                 // Socket to modify
-                SOL_SOCKET,                                 // Specify option belonging to socket layer
-                option,                                     // Set option's timeout
-                reinterpret_cast<const char*>(&timeout),    // Timeout value: default=10000ms (address of value)
-                static_cast<int>(sizeof(timeout))           // Size of option value (in this case, timeout)
+                connection.native_handle(),
+                SOL_SOCKET,
+                option,
+                reinterpret_cast<const char*>(&timeout),
+                static_cast<int>(sizeof(timeout))
             )
         };
 #else
@@ -79,38 +59,24 @@ namespace {
 
         const int result{
             ::setsockopt(
-                connection.native_handle(),             // Socket to modify
-                SOL_SOCKET,                             // Specify option belonging to socket layer
-                option,                                 // Set option's timeout
-                &timeout,                               // Timeout value: default=10000ms (address of value)
-                static_cast<socklen_t>(sizeof(timeout)) // Size of option value (in this case, timeout)
+                connection.native_handle(),
+                SOL_SOCKET,
+                option,
+                &timeout,
+                static_cast<socklen_t>(sizeof(timeout))
             )
         };
 #endif
         check_socket_error(result, "setsockopt");
     }
 
-
-
-    // Configures an accepted incoming connection with corresponding 
-    // timeouts for send and receive socket operations.
-    Socket configure_new_connection(const net::NativeSocket& accepted_handle) {
-
-        if(accepted_handle == net::invalid_socket) {
-            throw std::runtime_error(
-                "accept() failed with error code: " + std::to_string(last_socket_error())
-            );
-        }
-
-        // Wrap accepted handle
+    Socket configure_new_connection(net::NativeSocket accepted_handle) {
         Socket connection{accepted_handle};
 
 #ifdef __APPLE__
-        // Prevent SIGPIPE when sending data to a closed socket.
-        // Would otherwise terminate server on macOS
+        // Prevent SIGPIPE from terminating the server when a client disconnects.
         const int enabled{1};
 
-        // Suppress SIGPIPE when sending to a disconnected client
         check_socket_error(
             ::setsockopt(
                 connection.native_handle(),
@@ -123,8 +89,6 @@ namespace {
         );
 #endif
 
-        set_socket_timeout(connection, SO_RCVTIMEO, default_timeout); // configure recv()'s timeout
-        set_socket_timeout(connection, SO_SNDTIMEO, default_timeout); // configure send()'s timeout
         return connection;
     }
 }
@@ -141,11 +105,22 @@ Socket create_and_bind_listener_socket_to(std::string bind_ip, int bind_port) {
     };
 
     if(raw_listener_handle == net::invalid_socket) {
-        throw std::runtime_error("socket() failed with error code: " + std::to_string(last_socket_error()));
+        throw net::SocketError("socket() failed with error code: " + std::to_string(net::last_socket_error()));
     }
 
     // Create listener socket wrapper
     Socket listener{raw_listener_handle};
+
+#ifndef _WIN32
+    // Allow restarting the listener while previous connections are in TIME_WAIT.
+    const int reuse_address{1};
+    check_socket_error(
+        ::setsockopt(listener.native_handle(), SOL_SOCKET, SO_REUSEADDR,
+                     &reuse_address, sizeof(reuse_address)),
+        "setsockopt(SO_REUSEADDR)"
+    );
+#endif
+
     sockaddr_in address{};               // IPv4 socket address structure zero-initialized
     address.sin_family = AF_INET;        // Specify IPv4 address
     address.sin_port = htons(bind_port); // Set port and convert host integer byte order to network byte order (match endianness)
@@ -173,12 +148,6 @@ Socket create_and_bind_listener_socket_to(std::string bind_ip, int bind_port) {
         throw std::invalid_argument{"Invalid IPv4 bind address."};
     }
 
-    // Check for address conversion success
-    if(converted_bind_address != 1) {
-        throw std::runtime_error("InetPtonA() failed to convert to binary IPv4 format, "
-            "returning code: " + std::to_string(converted_bind_address));
-    }
-
     // Bind socket to local ip address and port
     check_socket_error(
         ::bind(
@@ -203,7 +172,6 @@ void start_listener(const Socket& listener) {
         "listen"                             // label for check_socket_error
     );
 
-    std::cout << "Listening on 127.0.0.1:8080.\n";
 }
 
 Socket accept_incoming_connection(const Socket& listener) {
@@ -217,72 +185,111 @@ Socket accept_incoming_connection(const Socket& listener) {
             return configure_new_connection(accepted_handle);
         }
 
-        const int error{last_socket_error()};
-
-#ifdef _WIN32
-        const bool interrupted{error == WSAEINTR};
-#else
-        const bool interrupted{error == EINTR};
-#endif
-
-        if(interrupted) {
-            continue; // Retries accepting incoming connections on client interrupt
+        const int error = net::last_socket_error();
+        if (net::is_interrupted(error)) {
+            continue;
         }
 
-        throw SocketError{
+        throw net::SocketError{
             "accept() failed with error code: " + std::to_string(error)
         };
     }
 }
 
-void check_request_deadline(RequestClock::time_point deadline, std::string error_message) {
-    if(RequestClock::now() >= deadline) {
-        throw std::runtime_error(error_message);
+namespace {
+    constexpr std::size_t max_chunk_bytes = 65536;
+
+    void configure_timeout(const Socket& connection, int option, net::Deadline deadline) {
+        const auto now = net::Clock::now();
+        if (now >= deadline) {
+            throw net::DeadlineExceeded{"Socket deadline expired"};
+        }
+
+        // Round up so a positive remaining duration never becomes a zero
+        // socket timeout, which would disable the timeout.
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - now);
+        const auto maximum = std::chrono::milliseconds{std::numeric_limits<int>::max()};
+        set_socket_timeout(connection, option, std::min(remaining, maximum));
+    }
+
+    [[noreturn]] void throw_transfer_error(int error, std::string_view operation) {
+        const std::string message = std::string{operation} + "() failed with error code: "
+                                    + std::to_string(error);
+        if (net::is_timed_out(error)) {
+            throw net::SocketTimeout{message};
+        }
+        throw net::SocketError{message};
     }
 }
 
-void configure_receive(
-    const Socket& connection,
-    RequestClock::time_point deadline
-) {
-    // Get current time
-    const auto now = RequestClock::now();
-
-    // Compare deadline with elapsed time, and reject if passed deadline
-    if(now >= deadline) {
-        throw http_errors::request_timeout(
-            "Request rejected: receive deadline expired"
-        );
+namespace net {
+    void check_deadline(Deadline deadline) {
+        if (Clock::now() >= deadline) {
+            throw DeadlineExceeded{"Socket deadline expired"};
+        }
     }
 
-    // Updates remaining time, rounding up to nearest millisecond
-    const auto remaining =
-        std::chrono::ceil<std::chrono::milliseconds>(
-            deadline - now
-        );
+    std::size_t receive_some(const Socket& connection, std::span<char> buffer, Deadline deadline) {
+        if (buffer.empty()) {
+            throw std::invalid_argument{"Receive buffer must not be empty"};
+        }
 
-    set_socket_timeout(connection, SO_RCVTIMEO, remaining);
-}
+        const auto chunk_size = static_cast<int>(std::min(buffer.size(), max_chunk_bytes));
+        while (true) {
+            configure_timeout(connection, SO_RCVTIMEO, deadline);
+            const auto received = ::recv(connection.native_handle(), buffer.data(), chunk_size, 0);
 
-void configure_send(
-    const Socket& connection,
-    RequestClock::time_point deadline
-) {
-    // Get current time
-    const auto now = RequestClock::now();
+            if (received > 0) {
+                check_deadline(deadline);
+                return static_cast<std::size_t>(received);
+            }
+            if (received == 0) {
+                return 0;
+            }
 
-    // Compare deadline with elapsed time, and reject if passed deadline
-    if(now >= deadline) {
-        throw http_errors::request_timeout(
-            "Request rejected: receive deadline expired"
-        );
+            const int error = last_socket_error();
+            if (is_interrupted(error)) {
+                continue; // Recalculate the remaining time from the same deadline.
+            }
+            throw_transfer_error(error, "recv");
+        }
     }
 
-    // Updates remaining time, rounding up to nearest millisecond
-    const auto remaining =
-        std::chrono::ceil<std::chrono::milliseconds>(
-            deadline - now
-        );
+    void shutdown_send(const Socket& connection) {
+#ifdef _WIN32
+        constexpr int direction = SD_SEND;
+#else
+        constexpr int direction = SHUT_WR;
+#endif
+        check_socket_error(::shutdown(connection.native_handle(), direction), "shutdown");
+    }
 
-    set_socket_timeout(connection, SO_SNDTIMEO, remaining);
+    void send_all(const Socket& connection, std::string_view bytes, Deadline deadline) {
+#ifdef MSG_NOSIGNAL
+        constexpr int flags = MSG_NOSIGNAL;
+#else
+        constexpr int flags = 0;
+#endif
+        while (!bytes.empty()) {
+            configure_timeout(connection, SO_SNDTIMEO, deadline);
+            const auto chunk_size = static_cast<int>(std::min(bytes.size(), max_chunk_bytes));
+            const auto sent = ::send(connection.native_handle(), bytes.data(), chunk_size, flags);
+
+            if (sent > 0) {
+                bytes.remove_prefix(static_cast<std::size_t>(sent));
+                continue;
+            }
+            if (sent == 0) {
+                throw SocketError{"Socket send made no progress"};
+            }
+
+            const int error = last_socket_error();
+            if (is_interrupted(error)) {
+                continue;
+            }
+            throw_transfer_error(error, "send");
+        }
+
+        check_deadline(deadline);
+    }
 }

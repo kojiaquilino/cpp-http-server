@@ -3,9 +3,9 @@
 #include "http/request_line.hpp"
 #include "http/router.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <utility>
 
 void Router::register_handler(std::string method, std::string path, Handler handler) {
@@ -34,42 +34,53 @@ void Router::register_handler(std::string method, std::string path, Handler hand
         throw std::invalid_argument{"Route handler cannot be empty."};
     }
 
-    // Check for duplicate registration
-    if(routes_.find(std::pair(method, path)) != routes_.end()) {
+    auto path_routes = routes_.find(path);
+    if (path_routes == routes_.end()) {
+        std::vector<Route> routes;
+        routes.push_back(Route{std::move(method), std::move(handler)});
+        routes_.emplace(std::move(path), std::move(routes));
+        return;
+    }
+
+    auto& routes = path_routes->second;
+    const auto duplicate = std::find_if(routes.begin(), routes.end(), [&](const Route& route) {
+        return route.method == method;
+    });
+    if (duplicate != routes.end()) {
         throw std::invalid_argument{"Route is already registered."};
     }
 
-    routes_[std::pair(method, path)] = handler;
-    allowed_methods_[path].push_back(method);
+    routes.push_back(Route{std::move(method), std::move(handler)});
 }
 
 Response Router::dispatch(const Request& request) const {
-    auto [method, path, _] = request.request_line;
-    auto target_path = path.substr(0, path.find('?'));
+    const auto& method = request.request_line.method;
+    const auto& target = request.request_line.target;
+    const auto path = target.substr(0, target.find('?'));
 
-    // Check if path exists (has at least one associated handler)
-    if(allowed_methods_.find(target_path) == allowed_methods_.end()) {
-        const RequestError error{http_errors::not_found("Path does not exist.")};
-        return Response{error};
+    const auto path_routes = routes_.find(path);
+    if (path_routes == routes_.end()) {
+        return Response{http_errors::not_found("Path does not exist.")};
     }
 
-    // Check if path exists but method is disallowed
-    if(routes_.find(std::pair(method, target_path)) == routes_.end()) {
-        const auto allowed = allowed_methods_.at(target_path);
-        const RequestError error{http_errors::method_not_allowed("The requested method is not allowed for this path.")};
-        return Response{error, allowed};
+    const auto& routes = path_routes->second;
+    const auto route = std::find_if(routes.begin(), routes.end(), [&](const Route& entry) {
+        return entry.method == method;
+    });
+    if (route == routes.end()) {
+        std::vector<std::string> allowed;
+        allowed.reserve(routes.size());
+        for (const auto& entry : routes) {
+            allowed.push_back(entry.method);
+        }
+        return Response{http_errors::method_not_allowed("The requested method is not allowed for this path."), allowed};
     }
 
-    // Retrieve endpoint handler
-    const Handler handler = routes_.at(std::pair(method, target_path));
-    
     try {
-        return handler(request);
-    } catch(const HTTPError&) {
+        return route->handler(request);
+    } catch (const HTTPError&) {
         throw;
-    } catch(const std::exception&) {
-        const RequestError error{http_errors::internal_server_error("An error occurred when processing the request.")};
-        return Response{error};
+    } catch (const std::exception&) {
+        return Response{http_errors::internal_server_error("An error occurred when processing the request.")};
     }
 }
-

@@ -15,17 +15,7 @@ public:
           reason_phrase{std::move(reason)} {}
 };
 
-// Identify separately from generic runtime errors and HTTP errors
-class SocketError : public std::runtime_error {
-public:
-    using std::runtime_error::runtime_error;
-};
-
 namespace http_errors {
-
-    inline HTTPError unknown_error(std::string message) {
-        return {0, "Fatal error", std::move(message)};
-    }
 
     inline HTTPError bad_request(std::string message) {
         return {400, "Bad Request", std::move(message)};

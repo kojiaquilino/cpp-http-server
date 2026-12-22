@@ -1,12 +1,9 @@
 #pragma once
 
-#include "http/header.hpp"
-
 #include <algorithm>
 #include <cctype>
 #include <string>
 #include <string_view>
-#include <type_traits>
 
 namespace HTTPUtils {
     inline std::string lowercase(std::string_view value) {
@@ -21,37 +18,12 @@ namespace HTTPUtils {
         return result;
     }
 
-    // Convert enum class values into underlying integer
-    template <typename T>
-    constexpr auto to_int(T t) noexcept {
-        return static_cast<std::underlying_type_t<T>>(t);
-    }
-
-    // Header names are compared case-insensitively
-    inline HeaderType classify_header(std::string_view header_name) {
-        const auto normalized_name = lowercase(header_name);
-        using enum HeaderType;
-        if(normalized_name == "host")              return Host;
-        if(normalized_name == "content-length")    return ContentLength;
-        if(normalized_name == "transfer-encoding") return TransferEncoding;
-        if(normalized_name == "allow")             return Allow;
-        if(normalized_name == "expect")            return Expect;
-        return HeaderType::Other; // generic default header
-    }
-
-    // Convert enum to string
-    constexpr std::string header_to_string(HeaderType header) {
-        switch(header) {
-            using enum HeaderType;
-            case Host:              return "Host";
-            case ContentLength:     return "Content-Length";
-            case TransferEncoding:  return "Transfer-Encoding";
-            case Allow:             return "Allow";
-            case Expect:            return "Expect";
-        }
-        
-        // default return
-        return "Other";
+    // HTTP methods and field names share the same token character set.
+    constexpr bool is_token_character(unsigned char c) noexcept {
+        return (c >= 'A' && c <= 'Z')
+            || (c >= 'a' && c <= 'z')
+            || (c >= '0' && c <= '9')
+            || std::string_view{"!#$%&'*+-.^_`|~"}.find(c) != std::string_view::npos;
     }
 
     // Trimming a string

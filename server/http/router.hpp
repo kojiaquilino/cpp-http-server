@@ -1,36 +1,29 @@
 #pragma once
 
-#include <string>
-#include <functional>
-#include <unordered_map>
-#include <utility>
-
-#include "http/response.hpp"
 #include "http/request.hpp"
+#include "http/response.hpp"
+
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 using Handler = std::function<Response(const Request&)>;
 
 class Router {
 public:
-    // Registers a handler for handling incoming HTTP requests to the provided endpoint
+    /// Registers a handler for a unique method and path.
     void register_handler(std::string method, std::string path, Handler handler);
 
-    // Queries the backend via the HTTP server for a response given a client request
+    /// Dispatches by method and path, ignoring the query string for matching.
     Response dispatch(const Request& request) const;
 
 private:
-    struct RouteKeyHash {
-        std::size_t operator()(
-            const std::pair<std::string, std::string>& key
-        ) const noexcept {
-            const auto method_hash = std::hash<std::string>{}(key.first);
-            const auto path_hash = std::hash<std::string>{}(key.second);
-
-            return method_hash ^ (path_hash << 1);
-        }
+    struct Route {
+        std::string method;
+        Handler handler;
     };
 
-    // {method, path} -> handler function
-    std::unordered_map<std::pair<std::string, std::string>, Handler, RouteKeyHash> routes_;
-    std::unordered_map<std::string, std::vector<std::string>> allowed_methods_;
+    // Each path owns its handlers in registration order for the Allow header.
+    std::unordered_map<std::string, std::vector<Route>> routes_;
 };

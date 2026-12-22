@@ -1,16 +1,19 @@
-# Build Instructions for macOS
 #!/usr/bin/env bash
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-# Build all executables in the project
-cmake -S . -B build-macos -G "Unix Makefiles" \
-    -DCMAKE_BUILD_TYPE=Debug \
+# Keep each configuration in a separate CMake directory.
+configuration="${1:-Debug}"
+case "$configuration" in
+    Debug|Release|RelWithDebInfo|MinSizeRel) ;;
+    *) echo "Usage: bash build.sh [Debug|Release|RelWithDebInfo|MinSizeRel]" >&2
+       exit 1 ;;
+esac
+
+build_dir="build/macos/$configuration"
+cmake -S . -B "$build_dir" -G "Unix Makefiles" \
+    -DCMAKE_BUILD_TYPE="$configuration" \
     -DCMAKE_CXX_COMPILER=clang++
 
-# Can adjust amount of workers
-cmake --build build-macos --parallel 2
-
-# Run executable
-# ./build-macos/media_demo
+cmake --build "$build_dir" --parallel 2

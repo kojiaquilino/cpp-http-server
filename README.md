@@ -1,9 +1,9 @@
-# cpp-http-server
+# cpp-media-library
 
-A C++20 HTTP/1.1 server with an image-processing library and command-line tool.
+A custom C++20 HTTP server with an image-processing library and command-line tool.
 
 Implements request parsing, routing, and response serialization directly on
-Winsock and POSIX sockets, without an HTTP framework or parser dependency.
+Winsock and POSIX sockets, with no third-party HTTP framework.
 
 Supports grayscale conversion, thresholding, box blur, Gaussian blur, and
 Sobel edge detection through an ordered operation pipeline.
@@ -14,12 +14,10 @@ media_demo input.jpg edges.png --grayscale --gaussian-blur 3 1.0 --sobel
 
 ## Features
 
-- HTTP/1.1 request parsing and response serialization.
-- Method/path routing with registered handler functions.
-- Host validation, Content-Length framing, and bounded request sizes.
-- Partial socket writes and total receive/send deadlines.
-- Move-only RAII socket ownership and per-request error handling.
-- Windows Winsock and macOS POSIX networking.
+- HTTP/1.1 parsing, routing, response serialization, and request validation.
+- Bounded request sizes, total receive/send deadlines, and partial socket writes.
+- Move-only RAII socket ownership and per-connection error handling.
+- Independent HTTP and networking libraries with an application layer.
 - PNG/JPEG input and PNG output.
 - Owned, tightly packed Gray8 and RGB8 pixel buffers.
 - Image dimension, format, and storage validation.
@@ -33,9 +31,8 @@ media_demo input.jpg edges.png --grayscale --gaussian-blur 3 1.0 --sobel
 - A compiler and standard library supporting C++20, including `std::format`.
 - A build tool compatible with the selected CMake generator.
 
-The HTTP server core uses the C++ standard library and operating-system
-socket APIs. Windows builds link against `Ws2_32`. No third-party HTTP
-dependency is required.
+Windows server builds link against `Ws2_32`. The HTTP and networking code
+uses the standard library and operating-system socket APIs.
 
 Image decoding and encoding use the vendored
 [stb libraries](https://github.com/nothings/stb). No separate image-library
@@ -46,21 +43,37 @@ installation is required.
 Clone the repository:
 
 ```sh
-git clone https://github.com/kojiaquilino/cpp-http-server.git
-cd cpp-http-server
+git clone https://github.com/kojiaquilino/cpp-media-library.git
+cd cpp-media-library
 ```
 
-Run build commands from the repository root. Use separate build directories
-for different compilers and generators.
+Run build commands from the repository root. Generated build files live
+under `build/`, with separate directories for each platform and configuration.
+
+```text
+build/
+    macos/
+        Debug/
+        Release/
+    windows/
+        Debug/
+        Release/
+    linux/
+        Release/
+```
+
+Only the directories for configurations you build are created. Visual Studio
+shares a CMake cache across its configurations, while Unix Makefiles use one
+cache per configuration. Git ignores the entire `build/` directory.
 
 ### Linux
 
 Install CMake, GCC or Clang, and GNU Make.
 
 ```sh
-cmake -S . -B build-linux -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-cmake --build build-linux --parallel 2
-./build-linux/media_demo --help
+cmake -S . -B build/linux/Release -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/linux/Release --parallel 2
+./build/linux/Release/media_demo --help
 ```
 
 ### macOS
@@ -75,15 +88,16 @@ Install CMake through Homebrew or [cmake.org](https://cmake.org/download/),
 then build:
 
 ```sh
-cmake -S . -B build-macos -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
-cmake --build build-macos --parallel 2
-./build-macos/media_demo --help
+cmake -S . -B build/macos/Release -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+cmake --build build/macos/Release --parallel 2
+./build/macos/Release/media_demo --help
 ```
 
-Alternatively, use the repository script for a Debug build:
+The repository script defaults to Debug and accepts a configuration:
 
 ```sh
-bash build.sh
+bash build.sh           # build/macos/Debug
+bash build.sh Release   # build/macos/Release
 ```
 
 ### Windows
@@ -96,11 +110,59 @@ that generator.
 
 ```powershell
 .\build.ps1
-.\build\Debug\media_demo.exe --help
+.\build\windows\Debug\media_demo.exe --help
+# Alternatively, build Release:
+.\build.ps1 -Configuration Release
 ```
 
 For other Visual Studio versions, configure a separate build directory with
 the matching generator.
+
+## Run the tests
+
+CTest is included with CMake. Build the project and run the tests from the
+repository root.
+
+On macOS:
+
+```sh
+bash build.sh
+ctest --test-dir build/macos/Debug --output-on-failure
+```
+
+On Windows:
+
+```powershell
+.\build.ps1
+ctest --test-dir build/windows -C Debug --output-on-failure
+```
+
+On Linux, after building the Release configuration above:
+
+```sh
+ctest --test-dir build/linux/Release --output-on-failure
+```
+
+The media tests check image validation, pixel ownership, exact filter
+outputs, pipeline ordering, and PNG round trips. The CLI integration test
+checks the actual executable using small deterministic images.
+
+The networking tests check socket ownership, byte transfers and deadlines.
+The HTTP unit tests check request-line and header parsing, request framing,
+routing, error handling, and response serialization. Connection integration
+tests exercise the handler with custom routes over an ephemeral port. The loopback test
+starts the server on `127.0.0.1:8080`, sends real HTTP requests, and stops
+it afterward. Make sure no other server is using that port while running
+the tests. The receive-timeout cases take about 30 seconds in total.
+
+See [the architecture guide](docs/architecture.md) for the server and media library design.
+
+The CLI and HTTP loopback tests require Python 3 and use only its standard library.
+If CMake cannot find Python, it still builds and registers the C++ unit
+tests. Use `-DBUILD_TESTING=OFF` when configuring to omit the test targets.
+
+To verify a Release build, use the Release build-script argument and
+test `build/macos/Release` on macOS or use `-C Release` on Windows.
 
 ## HTTP server
 
@@ -108,13 +170,13 @@ The build produces a separate `media_server` executable. Start it from the
 repository root:
 
 ```sh
-# macOS
-./build-macos/media_server
+# macOS (Debug script build)
+./build/macos/Debug/media_server
 ```
 
 ```powershell
 # Windows
-.\build\Debug\media_server.exe
+.\build\windows\Debug\media_server.exe
 ```
 
 The server listens on `127.0.0.1:8080`. The address and port are currently
@@ -152,7 +214,8 @@ POST to `/` returns `405` with `Allow: GET`.
 Requests without Content-Length are treated as having an empty body.
 Transfer-Encoding and Expect headers are rejected. Persistent connections,
 pipelining, chunked transfer encoding, HTTP/2, and TLS are outside the current
-protocol subset. Connections are handled sequentially.
+protocol subset. Connections are handled sequentially. After sending a response, the server
+briefly drains unread input (up to 64 KiB or 250 milliseconds).
 
 ### Handler registration
 
@@ -190,51 +253,51 @@ of the previous operation. Without operations, the application loads the
 image and saves its decoded pixels as PNG.
 
 The examples below use the Linux executable path. Substitute
-`./build-macos/media_demo` on macOS or `.\build\Debug\media_demo.exe` on Windows.
+`./build/macos/Debug/media_demo` on macOS after running the default build script or `.\build\windows\Debug\media_demo.exe` on Windows.
 
 ### Examples
 
 Copy an image to PNG:
 
 ```sh
-./build-linux/media_demo input.jpg output.png
+./build/linux/Release/media_demo input.jpg output.png
 ```
 
 Convert to grayscale:
 
 ```sh
-./build-linux/media_demo input.jpg gray.png --grayscale
+./build/linux/Release/media_demo input.jpg gray.png --grayscale
 ```
 
 Apply thresholding:
 
 ```sh
-./build-linux/media_demo input.jpg binary.png --grayscale --threshold 128
+./build/linux/Release/media_demo input.jpg binary.png --grayscale --threshold 128
 ```
 
 Apply box blur:
 
 ```sh
-./build-linux/media_demo input.jpg blurred.png --grayscale --box-blur
+./build/linux/Release/media_demo input.jpg blurred.png --grayscale --box-blur
 ```
 
 Apply Gaussian blur:
 
 ```sh
-./build-linux/media_demo input.jpg gaussian.png --grayscale --gaussian-blur 3 1.0
+./build/linux/Release/media_demo input.jpg gaussian.png --grayscale --gaussian-blur 3 1.0
 ```
 
 Smooth an image and detect edges:
 
 ```sh
-./build-linux/media_demo input.jpg edges.png --grayscale --gaussian-blur 3 1.0 --sobel
+./build/linux/Release/media_demo input.jpg edges.png --grayscale --gaussian-blur 3 1.0 --sobel
 ```
 
 ### Operations
 
 | Option | Required input | Parameters |
 |---|---|---|
-| `--grayscale` | RGB8 | None |
+| `--grayscale` | RGB8 or Gray8 | None |
 | `--threshold <cutoff>` | Gray8 | Integer cutoff from `0` to `255` |
 | `--box-blur` | Gray8 | None |
 | `--gaussian-blur <radius> <sigma>` | Gray8 | Nonnegative integer radius; positive, finite sigma |
@@ -338,13 +401,15 @@ processing or `media_io` for processing with image loading and saving.
 ## Project structure
 
 ```text
-include/media/    Public library headers
-src/             Library implementations and CLI
-server/http/     HTTP parsing, responses, routing, and error types
+include/media/   Public media library headers
+src/             Media library implementations and CLI
+server/http/     Request parsing, responses, and routing
 server/net/      Socket ownership, platform networking, and byte I/O
+server/app/      HTTP connection handling
 server/main.cpp  HTTP server application
+tests/           Media, CLI, HTTP, and networking tests
 third_party/stb/ Image decoding and encoding dependencies
-docs/            Technical documentation and development roadmap
+docs/            Architecture guide
 ```
 
 | CMake target | Responsibility |
@@ -352,18 +417,19 @@ docs/            Technical documentation and development roadmap
 | `media_core` | Image representation, validation, operations, and pipelines |
 | `media_io` | Image loading and PNG saving; depends on `media_core` |
 | `media_demo` | Command-line application; links to `media_io` |
-| `server_net` | HTTP and socket implementation; independent of media processing |
-| `media_server` | HTTP server executable; links to `server_net` |
+| `server_net` | Cross-platform socket operations and byte transfers |
+| `server_http` | HTTP parsing, routing, and serialization |
+| `server_application` | Coordinates one HTTP request and response |
+| `media_server` | HTTP server executable; links to `server_application` |
 
 ## Current scope
 
-The HTTP server implements a bounded HTTP/1.1 subset with reusable routing and
-Windows/macOS socket implementations. Its current executable serves a
-demonstration handler; image uploads and processing over HTTP are not yet
-connected.
+The HTTP server currently handles a bounded HTTP/1.1 subset and serves a
+demonstration route. Image uploads, processing endpoints, and a browser
+interface are planned extensions.
 
 Processing currently uses the sequential CPU backend and supports Gray8 and
 RGB8 images. Filtering operations require Gray8 input.
 
-Interactive frontend, parallel CPU execution, CUDA, resizing, restoration, and video processing are
+Parallel CPU execution, CUDA, resizing, restoration, and video processing are
 planned extensions.
