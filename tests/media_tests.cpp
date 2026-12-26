@@ -5,7 +5,9 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -139,6 +141,96 @@ namespace {
                                                 "Incompatible operation order accepted");
     }
 
+    void test_filter_neighborhoods() {
+        // A single bright pixel makes the kernel weights visible in the output.
+        const Image impulse{3, 3, PixelFormat::Gray8, {
+            0, 0, 0,
+            0, 255, 0,
+            0, 0, 0
+        }};
+        require_pixels(box_blur(impulse), 3, 3, PixelFormat::Gray8, {
+            28, 28, 28,
+            28, 28, 28,
+            28, 28, 28
+        });
+        require_pixels(gaussian_blur(impulse, 1, 1.0), 3, 3, PixelFormat::Gray8, {
+            19, 32, 19,
+            32, 52, 32,
+            19, 32, 19
+        });
+
+        // Replicated borders halve the gradient at the ends of a linear ramp.
+        const Image ramp{3, 3, PixelFormat::Gray8, {
+            0, 10, 20,
+            0, 10, 20,
+            0, 10, 20
+        }};
+        require_pixels(sobel(ramp), 3, 3, PixelFormat::Gray8, {
+            40, 80, 40,
+            40, 80, 40,
+            40, 80, 40
+        });
+    }
+
+    void test_memory_pipeline() {
+        const Image rgb{3, 2, PixelFormat::RGB8, {
+            255, 0, 0,   0, 255, 0,   0, 0, 255,
+            0, 0, 0,     255, 255, 255,  10, 20, 30
+        }};
+        const auto encoded = encode_png(rgb);
+        require(encoded.starts_with("\x89PNG\r\n\x1a\n"), "Missing PNG signature");
+        const auto input = decode_image(encoded);
+        require_pixels(input, 3, 2, PixelFormat::RGB8, rgb.pixels);
+
+        const auto gray = apply_pipeline(input, {GrayscaleOperation{}});
+        require_pixels(decode_image(encode_png(gray)), 3, 2, PixelFormat::Gray8,
+                       {76, 150, 29, 0, 255, 18});
+        const auto result = apply_pipeline(input, {
+            GrayscaleOperation{}, ThresholdOperation{76}, BoxBlurOperation{}, BoxBlurOperation{}
+        });
+        // Repeating a filter must apply it to the previous result.
+        require_pixels(result, 3, 2, PixelFormat::Gray8, {164, 132, 101, 148, 123, 98});
+        require_pixels(input, 3, 2, PixelFormat::RGB8, rgb.pixels);
+    }
+
+    void test_memory_errors() {
+        expect_exception<std::invalid_argument>([] { decode_image({}); }, "Empty upload accepted");
+        expect_exception<std::runtime_error>([] { decode_image("invalid"); }, "Invalid header accepted");
+
+        // A 1x1 uncompressed 32-bit TGA supplies a real alpha channel.
+        constexpr char rgba[] = "\0\0\x02\0\0\0\0\0\0\0\0\0\x01\0\x01\0\x20\x08"
+                                "\x10\x20\x30\x80";
+        expect_exception<std::runtime_error>([&] { decode_image({rgba, sizeof(rgba) - 1}); },
+                                             "Alpha channel accepted");
+
+        Image gray{1, 1, PixelFormat::Gray8, {42}};
+        const auto png = encode_png(gray);
+        // The header is intact, but the compressed pixel data is missing.
+        const auto data = png.find("IDAT");
+        require(data != std::string::npos, "Missing PNG data chunk");
+        expect_exception<std::runtime_error>([&] { decode_image(png.substr(0, data + 4)); },
+                                             "Truncated PNG accepted");
+
+        // Header-only fixtures exercise the pixel limit without allocating large images.
+        expect_exception<std::length_error>([] { decode_image("P5\n4001 4000\n255\n"); },
+                                            "Oversized image reached the decoder");
+        expect_exception<std::runtime_error>([] { decode_image("P5\n4000 4000\n255\n"); },
+                                             "At-limit header should reach pixel decoding");
+        gray.pixels.clear();
+        expect_exception<std::invalid_argument>([&] { encode_png(gray); }, "Invalid image encoded");
+    }
+
+    void test_jpeg_upload() {
+        const auto path = std::filesystem::path{__FILE__}.parent_path().parent_path()
+                          / "test" / "IMG_5618.jpeg";
+        std::ifstream file{path, std::ios::binary};
+        require(file.is_open(), "Cannot open JPEG fixture");
+        const std::string bytes{std::istreambuf_iterator<char>{file}, {}};
+        const auto reference = load_image(path.string());
+        require_pixels(decode_image(bytes), reference.width, reference.height,
+                       reference.format, reference.pixels);
+    }
+
     void test_image_io() {
         struct TempDirectory {
             std::filesystem::path path;
@@ -175,7 +267,11 @@ int main() {
         test_image_validation();
         test_color_and_threshold();
         test_filters();
+        test_filter_neighborhoods();
         test_pipeline();
+        test_memory_pipeline();
+        test_memory_errors();
+        test_jpeg_upload();
         test_image_io();
         std::cout << "Media regression tests passed.\n";
         return 0;
