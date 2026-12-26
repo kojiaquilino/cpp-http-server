@@ -53,6 +53,7 @@ endif()
 add_library(server_application 
     server/app/connection.cpp
     server/app/routes/general.cpp
+    server/app/routes/image.cpp
 )
 target_include_directories(server_application PUBLIC server)
 target_link_libraries(server_application PUBLIC server_net server_http)

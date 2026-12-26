@@ -6,19 +6,21 @@
 #include <variant>
 #include <vector>
 
-struct GrayscaleOperation {};
-struct ThresholdOperation { std::uint8_t cutoff; };
-struct BoxBlurOperation {};
-struct GaussianBlurOperation { int radius; double sigma; };
-struct SobelOperation {};
+namespace image {
+    struct GrayscaleOperation {};
+    struct ThresholdOperation { std::uint8_t cutoff; };
+    struct BoxBlurOperation {};
+    struct GaussianBlurOperation { int radius; double sigma; };
+    struct SobelOperation {};
 
-using PipelineOperation = std::variant<
-    GrayscaleOperation,
-    ThresholdOperation,
-    BoxBlurOperation,
-    GaussianBlurOperation,
-    SobelOperation
->;
+    using Operation = std::variant<
+        GrayscaleOperation,
+        ThresholdOperation,
+        BoxBlurOperation,
+        GaussianBlurOperation,
+        SobelOperation
+    >;
+}
 
 /// Applies operations in order to an independent copy, leaving the input unchanged.
-Image apply_pipeline(const Image& image, const std::vector<PipelineOperation>& operations);
+Image apply_pipeline(const Image& image, const std::vector<image::Operation>& operations);
