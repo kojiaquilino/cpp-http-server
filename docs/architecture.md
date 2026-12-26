@@ -1,36 +1,83 @@
 # Project architecture
 
-## Server
-
-The server uses blocking TCP sockets and processes one request per connection.
+The command-line tool and the HTTP server use the same image processing
+library. The CLI reads a file and builds a pipeline from command-line
+arguments. The server reads the image from a request and the route handler
+chooses the operations.
 
 ```text
-media_server (main)
-        |
-server_application (handle_connection)
-        |
-        +---- server_net (socket ownership and byte transfers)
-        |
-        +---- server_http (request parsing, routing and serialization)
+media_server
+    |
+    +-- server_application
+            |
+            +-- server_net    (connections and byte transfers)
+            +-- server_http   (parsing, routing, and responses)
+            +-- media_io      (image decoding and PNG encoding)
+                    |
+                    +-- media_core (pixels, filters, and pipelines)
+
+media_demo --> media_io --> media_core
 ```
 
-CMake builds the transport and HTTP libraries independently.
-The application library connects them. HTTP unit tests can link against
-`server_http` alone and exercise parsing from memory.
-Host address validation uses OS address conversion functions,
-so Windows links both libraries with `Ws2_32`.
+The application layer connects the HTTP and networking libraries. This
+lets the HTTP tests parse requests and exercise the router directly from
+memory. The image library can also run independently of either executable.
+
+## Server
+
+`server/main.cpp` registers the general and image routes, then accepts
+connections one at a time. Each connection carries one request and response.
+
+### Processing a grayscale upload
+
+1. The router matches `POST /api/images/grayscale` to `grayscale()` in
+   `server/app/routes/image.cpp`.
+2. The handler passes a single `image::GrayscaleOperation` to `process_image()`.
+3. `decode_upload()` checks the request body and passes its bytes to
+   `decode_image()`. The decoder reads the image header to determine the
+   dimensions and format. The handler accepts the file bytes directly,
+   so a multipart upload would include extra data the decoder cannot read.
+4. `apply_pipeline()` converts RGB pixels to grayscale. Grayscale input
+   keeps its original pixel values.
+5. `encode_png()` returns the PNG bytes in a string. The handler returns
+   them in a `200 OK` response with `Content-Type: image/png`.
+
+The handler returns 400 for an empty upload, 413 for an image over the
+pixel limit, and 422 for a decoding failure. Only the decoding step maps
+these exceptions to client errors. A failure while applying a filter or
+encoding the PNG results in a 500 response.
+
+### HTTP limits
+
+The server accepts HTTP/1.1 requests with a valid `Host` header and supports
+GET and POST. It uses `Content-Length` to read the body and assumes an empty
+body when the header is absent. It rejects `Transfer-Encoding` and `Expect`.
+Connections use plain TCP.
+
+| Limit | Value |
+|---|---|
+| Request line, excluding the line ending | 4,094 bytes |
+| Headers, including the request line and final blank line | 20 KiB |
+| Request body | 12 MiB |
+| Decoded image size for in-memory input | 16,000,000 pixels |
+| Time to receive the entire request | 10 seconds |
+| Time to send the response | 10 seconds |
+
+The receive deadline covers both headers and body. The send deadline
+starts after processing, so neither deadline limits time spent filtering
+an image.
 
 ### Networking
 
 - `server/net/platform.hpp` defines native socket handles and interprets
-  Windows and POSIX socket errors.
+  socket errors on each platform.
 - `server/net/socket.hpp` defines the move-only owner of a socket handle.
   Moving transfers ownership, and destruction releases the handle.
 - `server/net/network.hpp` declares listener operations, bounded reads,
   complete writes and transport errors.
 
 Before each socket operation, networking calculates the time remaining
-until its deadline and configures the OS timeout. Interrupted calls
+until its deadline and configures the socket timeout. Interrupted calls
 retry using the original deadline. A zero-byte read indicates that the
 peer closed its sending end.
 
@@ -87,13 +134,28 @@ more data in flight or if a client continues sending beyond the drain limit.
 
 ### Adding a route
 
-Register the handler in `server/main.cpp` before starting the accept loop.
+Group related handlers in `server/app/routes/`. For example, `general.cpp`
+defines the handlers for the home page and health check and registers
+them together.
 
 ```cpp
-router.register_handler("GET", "/health", [](const Request&) {
-    return Response{200, "OK", "text/plain", "Healthy"};
-});
+namespace routes {
+    void register_general_routes(Router& router) {
+        router.register_handler("GET", "/", home);
+        router.register_handler("GET", "/health", health_check);
+    }
+}
 ```
+
+For another general route, define a function with the signature
+`Response handler(const Request&)` in the file's anonymous namespace and
+add a registration to `register_general_routes()`. Each method and path
+pair must be unique.
+
+For a new group, declare its registration function in a header, add the
+source file to `server_application` in `CMakeLists.txt`, and call the
+function from `server/main.cpp` before the accept loop. Add a request to
+`tests/http_loopback.py` to check the route through the running server.
 
 Each path has an ordered collection of method-handler entries. An unknown
 path returns 404. A path that exists with a different supported method
@@ -107,18 +169,9 @@ to consider the synchronization requirements of stateful handlers.
 
 ## Image processing library
 
-The media library has three CMake targets:
-
-```text
-media_demo (command-line application)
-        |
-media_io (load_image and save_png)
-        |
-media_core (Image, filters and pipeline)
-```
-
-The media library is independent of the HTTP server. A future image-processing
-route can call the same library as the command-line application.
+Link against `media_core` to work with images and filters. Link against
+`media_io` for file or memory input and PNG output. It brings in
+`media_core` as a public dependency.
 
 ### Representation and ownership
 
@@ -130,10 +183,10 @@ has index `y * width + x`.
 The helpers in `src/image_layout.hpp` and `src/image.cpp` check the
 format, dimensions, and byte-count arithmetic. Both image validation and
 file decoding use the same calculations. Public operations validate their
-input because callers can modify an Image's public fields.
+input because callers can modify the public fields of an `Image`.
 
 An image constructed from an existing vector copies its contents.
-Passing an rvalue vector transfers the allocation:
+Passing an rvalue vector transfers the allocation.
 
 ```cpp
 std::vector<std::uint8_t> pixels{0, 128, 255};
@@ -143,11 +196,30 @@ Image image{3, 1, PixelFormat::Gray8, std::move(pixels)};
 The vector's own copy, move and destruction behavior manages the memory.
 `Image` follows the Rule of Zero for its special member functions.
 
-The stb decoder returns a separate allocation. `load_image()` wraps
-that allocation in a `std::unique_ptr` with the appropriate stb deleter,
-copies its bytes into a vector once, and moves the vector into the Image.
-`save_png()` checks image dimensions and the encoder's integer scanline
-limits before handing the pixels to stb.
+### Image input and output
+
+`src/image_io.cpp` provides two ways to read and write images.
+
+| Source or destination | Decode | Encode |
+|---|---|---|
+| File | `load_image(path)` | `save_png(image, path)` |
+| Memory | `decode_image(bytes)` | `encode_png(image)` |
+
+Before decoding an upload, `decode_image()` reads the dimensions and checks
+the pixel count. A small JPEG can expand into a large RGB buffer. At the
+16-megapixel limit, the pixels alone take 48 million bytes in RGB8.
+The file loader skips this upload-specific check.
+
+Both decoders wrap the buffer returned by stb in a `std::unique_ptr` with
+`stbi_image_free` as its deleter. `make_image()` checks the channel count
+and dimensions, copies the pixels into a vector, then moves it into the
+`Image`. Both paths reject images with alpha channels.
+
+Both PNG writers use `checked_png_layout()` to check the row size and
+dimensions against the encoder's integer limits. For in-memory output,
+stb calls `write_png_bytes()` to append the encoded bytes to a string.
+If the append fails, the callback records the exception so stb can free
+its temporary buffer before `encode_png()` rethrows it.
 
 ### Filters and edge sampling
 
@@ -169,7 +241,7 @@ pixel vector by moving the vector into the result.
 
 ### Pipeline and command-line application
 
-For the invocation:
+The CLI processes this command in five steps.
 
 ```text
 media_demo input.jpg edges.png --grayscale --gaussian-blur 3 1.0 --sobel
@@ -177,8 +249,8 @@ media_demo input.jpg edges.png --grayscale --gaussian-blur 3 1.0 --sobel
 
 1. `src/main.cpp` validates the invocation and loads the input image.
 2. `cli::parse_operations()` in `src/cli.cpp` converts the argument views
-   into a vector containing `GrayscaleOperation{}`,
-   `GaussianBlurOperation{3, 1.0}`, and `SobelOperation{}`.
+   into a `std::vector<image::Operation>` containing `image::GrayscaleOperation{}`,
+   `image::GaussianBlurOperation{3, 1.0}`, and `image::SobelOperation{}`.
 3. `apply_pipeline()` in `src/pipeline.cpp` copies the input image once
    to preserve the caller's image. It visits each operation in order.
 4. The visitor's overload for each operation calls the matching filter.
@@ -193,26 +265,33 @@ any intermediate result.
 
 ### Adding an image operation
 
-For another grayscale-only filter, use this sequence:
+To add another grayscale filter, start in the shared library.
 
 1. Declare the function in `include/media/operations.hpp` and implement it
    in the media core. Validate the input and enforce Gray8 if required.
 2. Add an operation type to `include/media/pipeline.hpp`, including any
-   parameters, and add it to `PipelineOperation`.
+   parameters, and add it to the `image::Operation` variant.
 3. Add an overload to the visitor in `src/pipeline.cpp`. The compiler
    requires the visitor to support every alternative in the variant.
 4. If CLI access is needed, parse the new flag in `src/cli.cpp` and
    update its usage text.
-5. Add deterministic pixel tests and a CLI test for the new operation.
+5. Check expected pixel values in `tests/media_tests.cpp` and any new CLI
+   behavior in `tests/media_cli.py`. To expose the operation over HTTP,
+   register a handler in `server/app/routes/image.cpp` and pass its operations
+   to `process_image()`.
 
-### Testing and coding conventions
+## Testing
 
-CTest runs deterministic media tests, HTTP tests from memory, and local TCP
-integration tests. The Python executable tests exercise the actual command
-line and server behavior. Build and run the suite in Debug and Release.
+`tests/media_tests.cpp` checks filters against small images with known pixel
+values. It also compares the file and memory decoders using the sample JPEG
+and checks that PNG encoding preserves the processed pixels.
 
-Use descriptive names, focused functions, RAII, and standard containers.
-Document public contracts in headers and explain details such as ownership,
-edge sampling, deadline handling, and rounding where the implementation
-needs them. Keep validation and error handling at the boundaries where the
-relevant component can enforce its contract.
+`tests/http_loopback.py` starts `media_server` and sends requests over a local
+connection. For the grayscale route, it uploads a red pixel and checks that
+the response contains a grayscale PNG with a pixel value of 76. It repeats
+the request with a gray pixel of the same value and checks error responses
+for missing, invalid, and oversized images.
+
+See [Run the tests](../README.md#run-the-tests) for CTest commands and
+[Test the grayscale endpoint](../README.md#test-the-grayscale-endpoint)
+for a manual comparison with the CLI.
