@@ -125,9 +125,9 @@ namespace {
 
     void test_pipeline() {
         const Image grid{3, 2, PixelFormat::Gray8, {0, 10, 50, 100, 150, 200}};
-        const auto blurred_then_thresholded = apply_pipeline(grid, {BoxBlurOperation{}, ThresholdOperation{100}});
+        const auto blurred_then_thresholded = apply_pipeline(grid, {image::BoxBlurOperation{}, image::ThresholdOperation{100}});
         require_pixels(blurred_then_thresholded, 3, 2, PixelFormat::Gray8, {0, 0, 0, 0, 255, 255});
-        const auto thresholded_then_blurred = apply_pipeline(grid, {ThresholdOperation{100}, BoxBlurOperation{}});
+        const auto thresholded_then_blurred = apply_pipeline(grid, {image::ThresholdOperation{100}, image::BoxBlurOperation{}});
         require_pixels(thresholded_then_blurred, 3, 2, PixelFormat::Gray8, {85, 85, 85, 170, 170, 170});
 
         auto copy = apply_pipeline(grid, {});
@@ -135,9 +135,9 @@ namespace {
         copy.pixels[0] = 255;
         require_pixels(grid, 3, 2, PixelFormat::Gray8, {0, 10, 50, 100, 150, 200});
         const Image rgb{1, 1, PixelFormat::RGB8, {255, 0, 0}};
-        require_pixels(apply_pipeline(rgb, {GrayscaleOperation{}, GaussianBlurOperation{1, 1.0}, SobelOperation{}}),
+        require_pixels(apply_pipeline(rgb, {image::GrayscaleOperation{}, image::GaussianBlurOperation{1, 1.0}, image::SobelOperation{}}),
                        1, 1, PixelFormat::Gray8, {0});
-        expect_exception<std::invalid_argument>([&] { apply_pipeline(rgb, {BoxBlurOperation{}, GrayscaleOperation{}}); },
+        expect_exception<std::invalid_argument>([&] { apply_pipeline(rgb, {image::BoxBlurOperation{}, image::GrayscaleOperation{}}); },
                                                 "Incompatible operation order accepted");
     }
 
@@ -182,11 +182,11 @@ namespace {
         const auto input = decode_image(encoded);
         require_pixels(input, 3, 2, PixelFormat::RGB8, rgb.pixels);
 
-        const auto gray = apply_pipeline(input, {GrayscaleOperation{}});
+        const auto gray = apply_pipeline(input, {image::GrayscaleOperation{}});
         require_pixels(decode_image(encode_png(gray)), 3, 2, PixelFormat::Gray8,
                        {76, 150, 29, 0, 255, 18});
         const auto result = apply_pipeline(input, {
-            GrayscaleOperation{}, ThresholdOperation{76}, BoxBlurOperation{}, BoxBlurOperation{}
+            image::GrayscaleOperation{}, image::ThresholdOperation{76}, image::BoxBlurOperation{}, image::BoxBlurOperation{}
         });
         // Repeating a filter must apply it to the previous result.
         require_pixels(result, 3, 2, PixelFormat::Gray8, {164, 132, 101, 148, 123, 98});

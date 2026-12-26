@@ -72,18 +72,18 @@ namespace cli {
         return usage_text;
     }
 
-    std::vector<PipelineOperation> parse_operations(std::span<const std::string_view> arguments) {
-        std::vector<PipelineOperation> operations;
+    std::vector<image::Operation> parse_operations(std::span<const std::string_view> arguments) {
+        std::vector<image::Operation> operations;
         std::size_t index = 0;
 
         while (index < arguments.size()) {
             const auto option = arguments[index++];
             if (option == "--grayscale") {
-                operations.emplace_back(GrayscaleOperation{});
+                operations.emplace_back(image::GrayscaleOperation{});
             } else if (option == "--box-blur") {
-                operations.emplace_back(BoxBlurOperation{});
+                operations.emplace_back(image::BoxBlurOperation{});
             } else if (option == "--sobel") {
-                operations.emplace_back(SobelOperation{});
+                operations.emplace_back(image::SobelOperation{});
             } else if (option == "--threshold") {
                 if (index == arguments.size()) {
                     throw std::invalid_argument("\"--threshold\" requires a grayscale cutoff parameter from 0-255");
@@ -96,7 +96,7 @@ namespace cli {
                     throw std::invalid_argument("Cutoff must be an integer from 0-255");
                 }
 
-                operations.emplace_back(ThresholdOperation{static_cast<std::uint8_t>(value)});
+                operations.emplace_back(image::ThresholdOperation{static_cast<std::uint8_t>(value)});
             } else if (option == "--gaussian-blur") {
                 if (arguments.size() - index < 2) {
                     throw std::invalid_argument("\"--gaussian-blur\" requires a supplied radius and sigma argument");
@@ -117,7 +117,7 @@ namespace cli {
                     throw std::invalid_argument("Sigma must be supplied as a decimal value");
                 }
 
-                operations.emplace_back(GaussianBlurOperation{radius, sigma});
+                operations.emplace_back(image::GaussianBlurOperation{radius, sigma});
             } else {
                 throw std::invalid_argument("Unsupported argument: " + std::string{option});
             }

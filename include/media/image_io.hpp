@@ -3,6 +3,7 @@
 #include "media/image.hpp"
 
 #include <string>
+#include <string_view>
 
 /// Decodes a supported image file into owned Gray8 or RGB8 pixels.
 /// Throws std::runtime_error on decoding failure or unsupported channels.

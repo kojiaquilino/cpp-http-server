@@ -56,7 +56,10 @@ add_library(server_application
     server/app/routes/image.cpp
 )
 target_include_directories(server_application PUBLIC server)
-target_link_libraries(server_application PUBLIC server_net server_http)
+target_link_libraries(server_application
+    PUBLIC server_net server_http
+    PRIVATE media_io
+)
 
 add_executable(media_server server/main.cpp)
 target_link_libraries(media_server PRIVATE server_application)

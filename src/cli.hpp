@@ -11,5 +11,5 @@ namespace cli {
 
     /// Parses operation arguments into an ordered pipeline.
     /// Throws for unsupported flags or missing or malformed parameters.
-    std::vector<PipelineOperation> parse_operations(std::span<const std::string_view> arguments);
+    std::vector<image::Operation> parse_operations(std::span<const std::string_view> arguments);
 }

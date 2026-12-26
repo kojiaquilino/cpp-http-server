@@ -5,6 +5,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
+
+from media_cli import png_bytes
 
 
 ADDRESS = ("127.0.0.1", 8080)
@@ -68,7 +71,37 @@ def wait_until_listening(server):
     raise RuntimeError("media_server did not start listening")
 
 
+def test_grayscale():
+    def upload(body):
+        return exchange(
+            b"POST /api/images/grayscale HTTP/1.1\r\nHost: localhost\r\n"
+            b"Content-Type: image/png\r\n"
+            + f"Content-Length: {len(body)}\r\n\r\n".encode() + body
+        )
+
+    headers = check_response(exchange(b"GET /api/images/grayscale HTTP/1.1\r\nHost: localhost\r\n\r\n"),
+                             405, "GET grayscale")
+    require(headers.get(b"Allow") == b"POST", "Grayscale must advertise POST")
+    check_response(upload(b""), 400, "Empty image")
+    check_response(upload(b"invalid"), 422, "Corrupt image")
+    check_response(upload(b"P5\n4001 4000\n255\n"), 413, "Image exceeds pixel limit")
+
+    for color_type, pixel in [(2, bytes([255, 0, 0])), (0, bytes([76]))]:
+        response = upload(png_bytes(1, 1, color_type, pixel))
+        headers = check_response(response, 200, "Grayscale upload")
+        require(headers.get(b"Content-Type") == b"image/png", "Expected PNG response")
+        png = response.partition(b"\r\n\r\n")[2]
+        require(png.startswith(b"\x89PNG\r\n\x1a\n"), "Invalid PNG signature")
+        require(png[16:26] == bytes([0, 0, 0, 1, 0, 0, 0, 1, 8, 0]), "Expected 1x1 Gray8 PNG")
+        # stb writes one IDAT chunk. Every PNG filter preserves the first pixel.
+        data = png.index(b"IDAT") + 4
+        length = int.from_bytes(png[data - 8:data - 4], "big")
+        row = zlib.decompress(png[data:data + length])
+        require(row[1:] == bytes([76]), "Unexpected grayscale value")
+
+
 def run_cases():
+    test_grayscale()
     require(exchange(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n") == HELLO,
             "GET / response changed")
     require(exchange(b"GET /?filter=gray HTTP/1.1\r\nHost: localhost\r\n\r\n") == HELLO,
