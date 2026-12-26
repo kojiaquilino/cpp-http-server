@@ -1,4 +1,5 @@
 #include "app/connection.hpp"
+#include "app/routes/general.hpp"
 #include "http/router.hpp"
 #include "net/network.hpp"
 #include "net/network_runtime.hpp"
@@ -9,10 +10,9 @@ int main() {
     try {
         const NetworkRuntime runtime;
 
+        // Add routes here
         Router router;
-        router.register_handler("GET", "/", [](const Request&) {
-            return Response{200, "OK", "text/plain", "Hello :)"};
-        });
+        routes::register_general_routes(router);
 
         Socket listener = create_and_bind_listener_socket_to("127.0.0.1", 8080);
         start_listener(listener);
