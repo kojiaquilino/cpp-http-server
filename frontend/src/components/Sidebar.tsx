@@ -14,31 +14,32 @@ export default function Sidebar({ expanded } : {
                         [&>a]:flex-start
                         [&>a]:items-center
                         [&>a]:py-2
-                        [&>a]:pl-5
-                        [&>a]:mr-2
+                        [&>a]:pl-4
                         [&>a]:rounded-r-full
-                        [&>a]:hover:bg-border
+                        [&>a]:hover:bg-outline
                         [&>a]:transition-colors
-                        [&>a]:duration-150
-                        ">
+                        [&>a]:duration-150"
+        >
             <Link
                 href={"/"}
             >
-                <Home />
+                <Home strokeWidth={1.5} />
                 {expanded && "home"}
             </Link>
             <Link
                 href={"/library"}
             >
-                <Library />
+                <Library strokeWidth={1.5} />
                 {expanded && "library"}
             </Link>
             <Link
                 href={"/editor"}
             >
-                <Edit />
+                <Edit strokeWidth={1.5} />
                 {expanded && "editor"}
             </Link>
+
+            <hr className={`my-2 border-zinc-500 ${expanded ? "w-[85%]" : "w-[65%]"}`}/>
         </div>
     );
 }

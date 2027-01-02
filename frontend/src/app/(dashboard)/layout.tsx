@@ -14,8 +14,8 @@ export default function DashboardLayout({
     return (
         <div className="flex flex-col h-dvh">
             <Header onToggle={() => setExpanded(prev => !prev)} />
-            <div className="flex flex-1">
-                <aside className={`bg-transparent shrink-0 overflow-hidden transition-[width] duration-100 ${expanded ? "w-sidebar" : "w-16"}`}>
+            <div className="flex flex-1 gap-1.5">
+                <aside className={`bg-transparent shrink-0 overflow-hidden transition-[width] duration-100 ${expanded ? "w-sidebar" : "w-14"}`}>
                     <Sidebar expanded={expanded}/>
                 </aside>
                 <main className="flex-1 bg-surface rounded-l-2xl">

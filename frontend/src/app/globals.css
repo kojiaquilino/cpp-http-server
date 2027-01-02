@@ -5,13 +5,13 @@
   --color-surface: #1c1f22;
   --color-foreground: #f5f6f7;
   --color-muted: #b6bec4;
-  --color-border: #34383c;
+  --color-outline: #34383c;
 
   --color-accent: #80d6af;
   --color-accent-hover: #65c499;
 
   --spacing-sidebar: 15rem;
-  --radius-button: 6px;
+  --radius-button: 8px;
 }
 
 @layer base {

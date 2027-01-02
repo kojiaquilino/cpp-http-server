@@ -10,13 +10,13 @@ export default function Header({ onToggle }: {
         <div className="flex items-center justify-between p-2 border-b border-box bg-transparent border-transparent">
             <h1 className="flex items-center gap-2 text-xl font-semibold text-foreground">
                 <button onClick={onToggle}>
-                    <PanelLeft size={20} strokeWidth={1.5} className="text-muted ml-3 mr-10"/>
+                    <PanelLeft size={18} strokeWidth={1} className="text-muted ml-3 mr-10"/>
                 </button>
                 <Link
                     href={"/"}
                     className="flex gap-1 items-center"
                 >
-                    <Image size={30} strokeWidth={1.5} />
+                    <Image size={30} strokeWidth={2} />
                     Image Library
                 </Link>
                 </h1>
