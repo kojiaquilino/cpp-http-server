@@ -1,19 +1,28 @@
-import type { Metadata } from "next";
-import Sidebar from "@/components/Sidebar";
+"use client"
 
-export const metadata: Metadata = {
-    title: "My Library",
-}
+import { useState } from "react";
+import Header from "@/components/Header"
+import Sidebar from "@/components/Sidebar";
 
 export default function DashboardLayout({
     children
 }: {
-    children: React.ReactNode
+    children: React.ReactNode;
 }) {
+    const [expanded, setExpanded] = useState(true);
+
     return (
-        <>
-            <Sidebar />
-            {children}
-        </>
-    )
+        <div className="flex flex-col h-dvh">
+            <Header onToggle={() => setExpanded(prev => !prev)} />
+            <div className="flex flex-1">
+                <aside className={`bg-transparent shrink-0 overflow-hidden transition-[width] duration-100 ${expanded ? "w-64" : "w-12"}`}>
+                    <Sidebar expanded={expanded}/>
+                </aside>
+                <main className="flex-1 bg-zinc-900 rounded-l-2xl">
+                    {children}
+                </main>
+            </div>
+            
+        </div>
+    );
 }
