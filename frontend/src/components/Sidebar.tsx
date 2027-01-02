@@ -10,12 +10,14 @@ export default function Sidebar({ expanded } : {
         <div className="flex flex-col items-center gap-1
                         [&>a]:flex 
                         [&>a]:gap-1 
-                        [&>a]:w-[95%] 
-                        [&>a]:justify-center
+                        [&>a]:w-full 
+                        [&>a]:flex-start
                         [&>a]:items-center
                         [&>a]:py-2
-                        [&>a]:rounded-full
-                        [&>a]:hover:bg-gray-600
+                        [&>a]:pl-5
+                        [&>a]:mr-2
+                        [&>a]:rounded-r-full
+                        [&>a]:hover:bg-border
                         [&>a]:transition-colors
                         [&>a]:duration-150
                         ">

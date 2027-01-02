@@ -14,7 +14,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className="min-h-full flex flex-col bg-zinc-950 tracking-tight">
+      <body className="min-h-full flex flex-col bg-background tracking-tight">
         {children}
       </body>
     </html>
